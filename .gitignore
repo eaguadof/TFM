@@ -1,0 +1,28 @@
+# --- Datos: demasiado grandes para GitHub (se regeneran con los notebooks 01 y 02) ---
+datos/
+datos_memoria_hasta_*/
+
+# --- Modelos: se regeneran con el notebook 04 (sección 6.1) y el 06 (paso 11) ---
+modelos/
+
+# --- Copias ejecutadas que deja actualizar.py (el registro actualizaciones.csv sí se sube) ---
+registros/ejecuciones/
+
+# --- Ficheros temporales y de trabajo ---
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.zip
+listado_estaciones.xlsx
+~$*
+
+# --- Secretos (por si alguna vez se usan) ---
+.streamlit/secrets.toml
+.env
+
+# --- Sistema ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# app/datos/ SÍ se sube: son los ficheros pequeños (unos 8 MB) que necesita la app publicada

@@ -1,0 +1,20 @@
+# Librerías para reproducir el análisis completo (notebooks 01-06, src/preparar_app.py y actualizar.py).
+# Con Anaconda la mayoría ya vienen instaladas; las que no:  pip install -r requirements-analisis.txt
+# Además hace falta curl (viene con Windows 10/11): el servidor del Ministerio no acepta las descargas desde Python.
+pandas>=2.0
+numpy>=1.26
+pyarrow>=14
+duckdb>=1.0
+matplotlib>=3.7
+scikit-learn>=1.3
+statsmodels>=0.14
+lightgbm>=4.0
+joblib>=1.3
+requests>=2.31
+openpyxl>=3.1
+xlrd>=2.0
+jupyter
+nbconvert>=7.0
+streamlit>=1.47
+pydeck>=0.8
+altair>=5
