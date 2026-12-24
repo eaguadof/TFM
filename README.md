@@ -45,7 +45,8 @@ Todos los resultados son de **asociación, no de causa**.
 03_analisis_exploratorio.ipynb  Análisis exploratorio (figuras 01-12)
 04_modelo_explicativo.ipynb     Regresión lineal, Random Forest y LightGBM con validación por gasolinera; SHAP
 05_cohete_y_pluma_sencillo.ipynb  Traslado asimétrico del Brent al precio sin impuestos (Newey-West)
-06_modelo_predictivo_v6.ipynb     Cambio del precio a 7 días sin impuestos; reentrenamiento mensual; modelo prudente
+06_modelo_predictivo_v6_gasoleo.ipynb   Cambio del precio a 7 días sin impuestos (gasóleo); reentrenamiento mensual; modelo prudente
+06_modelo_predictivo_v6_gasolina.ipynb  Lo mismo para la gasolina 95
 actualizar.py                   Pone la app al día con un solo comando (01 → 02 → preparar_app)
 src/
   preparar_app.py               Genera los ficheros pequeños que lee la app (app/datos/)

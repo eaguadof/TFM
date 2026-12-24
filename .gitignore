@@ -1,14 +1,20 @@
+# La barra inicial (/) hace que cada regla afecte SOLO a la carpeta principal del TFM.
+# Sin ella, "datos/" también excluiría app/datos/, que la app publicada necesita.
+
 # --- Datos: demasiado grandes para GitHub (se regeneran con los notebooks 01 y 02) ---
-datos/
-datos_memoria_hasta_*/
+/datos/
+/datos_memoria_hasta_*/
 
 # --- Modelos: se regeneran con el notebook 04 (sección 6.1) y el 06 (paso 11) ---
-modelos/
+/modelos/
 
 # --- Copias ejecutadas que deja actualizar.py (el registro actualizaciones.csv sí se sube) ---
-registros/ejecuciones/
+/registros/ejecuciones/
 
-# --- Ficheros temporales y de trabajo ---
+# --- Material de trabajo que no forma parte de la entrega ---
+/trabajo/
+
+# --- Ficheros temporales ---
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
