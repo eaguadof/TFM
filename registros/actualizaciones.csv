@@ -4,3 +4,5 @@ ejecutado,modo,ultimo_dia_antes,ultimo_dia_despues,minutos,estado,detalle
 2026-12-20 17:57,completo,2026-11-21,2026-11-21,2.7,ERROR,1/3 Descarga: Falló 01_obtencion_datos.ipynb
 2026-12-20 18:10,completo,2026-11-21,2026-11-21,7.9,OK,
 2026-12-20 18:48,completo,2026-11-21,2026-12-19,9.1,OK,
+2026-12-25 11:41,completo,2026-12-19,2026-12-24,11.7,OK,
+2026-12-25 11:53,completo,2026-12-24,2026-12-24,7.1,OK,

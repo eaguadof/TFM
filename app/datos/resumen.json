@@ -1,6 +1,6 @@
 {
-  "fecha_datos": "2026-12-19",
-  "gasolineras": 11416,
+  "fecha_datos": "2026-12-24",
+  "gasolineras": 11411,
   "umbral_cara_cent": 3.0,
   "anio_competencia": 2026,
   "metricas_modelo_explicativo": {
@@ -17,13 +17,13 @@
   },
   "prevision": {
     "gasoleo": {
-      "fecha_base": "2026-12-19",
-      "fecha_objetivo": "2026-12-26",
-      "gasolineras": 11343,
-      "cambio_medio_neto_cent": -0.53,
+      "fecha_base": "2026-12-24",
+      "fecha_objetivo": "2026-12-31",
+      "gasolineras": 11341,
+      "cambio_medio_neto_cent": 0.77,
       "pct_consejo": {
-        "Sin consejo claro": 72.0,
-        "Espera": 28.0
+        "Sin consejo claro": 89.0,
+        "Reposta hoy": 11.0
       },
       "hay_cambio_fiscal": false,
       "modelo_principal": "Modelo prudente",
@@ -40,10 +40,10 @@
       }
     },
     "gasolina": {
-      "fecha_base": "2026-12-19",
-      "fecha_objetivo": "2026-12-26",
-      "gasolineras": 10986,
-      "cambio_medio_neto_cent": -0.81,
+      "fecha_base": "2026-12-24",
+      "fecha_objetivo": "2026-12-31",
+      "gasolineras": 10990,
+      "cambio_medio_neto_cent": 0.76,
       "pct_consejo": {
         "Sin consejo claro": 100.0
       },
@@ -65,38 +65,38 @@
   "control_actualizacion": [
     {
       "fuente": "Precios del Ministerio",
-      "ultimo_dia": "2026-12-19",
+      "ultimo_dia": "2026-12-24",
       "retraso_dias": 1,
       "retraso_maximo": 2,
       "estado": "OK"
     },
     {
       "fuente": "Tabla B (modelo predictivo)",
-      "ultimo_dia": "2026-12-19",
+      "ultimo_dia": "2026-12-24",
       "retraso_dias": 1,
       "retraso_maximo": 2,
       "estado": "OK"
     },
     {
       "fuente": "Brent (EIA)",
-      "ultimo_dia": "2026-12-15",
-      "retraso_dias": 5,
+      "ultimo_dia": "2026-12-22",
+      "retraso_dias": 3,
       "retraso_maximo": 10,
       "estado": "OK"
     },
     {
       "fuente": "Tipo de cambio (BCE)",
-      "ultimo_dia": "2026-12-18",
-      "retraso_dias": 2,
+      "ultimo_dia": "2026-12-24",
+      "retraso_dias": 1,
       "retraso_maximo": 10,
       "estado": "OK"
     },
     {
       "fuente": "Refinados (FRED)",
-      "ultimo_dia": "2026-12-08",
-      "retraso_dias": 12,
+      "ultimo_dia": "2026-12-22",
+      "retraso_dias": 3,
       "retraso_maximo": 10,
-      "estado": "REVISAR"
+      "estado": "OK"
     }
   ],
   "calendario_fiscal": {
@@ -109,5 +109,5 @@
     "proximo_norma": "Fin de la rebaja (Real Decreto-ley 25/2026)",
     "filas": 9
   },
-  "generado": "2026-12-20 18:48"
+  "generado": "2026-12-25 11:53"
 }
