@@ -17,6 +17,14 @@ DATOS = Path(__file__).resolve().parent / "datos"
 st.set_page_config(page_title="Precio del carburante", page_icon="⛽", layout="wide")
 
 
+def es(x, decimales=0):
+    """Número en formato español: punto para los miles y coma para los decimales (1.234,567)."""
+    if x is None or pd.isna(x):
+        return "—"
+    x = 0.0 if round(x, decimales) == 0 else x                    # evita "-0,0"
+    return f"{x:,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 @st.cache_data
 def cargar():
     gas = pd.read_parquet(DATOS / "gasolineras.parquet")
@@ -56,10 +64,10 @@ if df.empty:
 
 precio = df[f"precio_{c}"]
 col1, col2, col3, col4 = st.columns(4)
-col1.metric("Gasolineras", f"{len(df):,}".replace(",", "."))
-col2.metric("Precio medio", f"{precio.mean():.3f} €/l")
-col3.metric("Más barata", f"{precio.min():.3f} €/l")
-col4.metric("Ahorro por depósito (50 l)", f"{(precio.quantile(0.9) - precio.quantile(0.1)) * 50:.2f} €",
+col1.metric("Gasolineras", es(len(df)))
+col2.metric("Precio medio", f"{es(precio.mean(), 3)} €/l")
+col3.metric("Más barata", f"{es(precio.min(), 3)} €/l")
+col4.metric("Ahorro por depósito (50 l)", f"{es((precio.quantile(0.9) - precio.quantile(0.1)) * 50, 2)} €",
             help="Diferencia entre una gasolinera cara (percentil 90) y una barata (percentil 10) de la selección")
 
 # Colores --------------------------------------------------------------------------------------------
@@ -87,24 +95,27 @@ else:
     df["radio"] = np.where(val == "En su precio", 150, 300)   # las normales, más pequeñas
     df = df.sort_values("radio")                              # las destacadas se dibujan encima
     n = val.value_counts()
-    leyenda = (f"🟢 Barata para lo que es ({n.get('Barata para lo que es', 0):,}) · "
-               f"⚪ En su precio ({n.get('En su precio', 0):,}) · "
-               f"🔴 Cara para lo que es ({n.get('Cara para lo que es', 0):,}) · "
-               f"⚫ sin valoración ({len(df) - n.reindex(list(COLOR_VALORACION)).fillna(0).sum():,.0f}). "
+    sin_val = len(df) - n.reindex(list(COLOR_VALORACION)).fillna(0).sum()
+    leyenda = (f"🟢 Barata para lo que es ({es(n.get('Barata para lo que es', 0))}) · "
+               f"⚪ En su precio ({es(n.get('En su precio', 0))}) · "
+               f"🔴 Cara para lo que es ({es(n.get('Cara para lo que es', 0))}) · "
+               f"⚫ sin valoración ({es(sin_val)}). "
                f"Compara su precio con el que le correspondería por su marca, ubicación y competencia "
-               f"(umbral ±{resumen['umbral_cara_cent']:.0f} cént./l)").replace(",", ".")
+               f"(umbral ±{es(resumen['umbral_cara_cent'])} cént./l)")
 
 # Texto del tooltip
-df["precio_txt"] = df[f"precio_{c}"].map("{:.3f} €/l".format)
+df["precio_txt"] = df[f"precio_{c}"].map(lambda v: f"{es(v, 3)} €/l")
 if tiene_modelo:
     df["valoracion_txt"] = df[f"valoracion_{c}"].astype(str).replace("nan", "Sin valoración")
-    df["sobre_txt"] = df[f"sobreprecio_{c}"].map(lambda v: "" if pd.isna(v) else f"({v:+.1f} cént./l)")
+    df["sobre_txt"] = df[f"sobreprecio_{c}"].map(
+        lambda v: "" if pd.isna(v) else f"({'+' if v >= 0 else '-'}{es(abs(v), 1)} cént./l)")
 else:
     df["valoracion_txt"], df["sobre_txt"] = "", ""
 
 # Mapa ------------------------------------------------------------------------------------------------
 if provincia == "Toda España":
-    vista = pdk.ViewState(latitude=40.2, longitude=-3.7, zoom=5)
+    # Centrado algo al sur y al oeste para que entren la Península, Baleares y Canarias
+    vista = pdk.ViewState(latitude=36.0, longitude=-6.5, zoom=4.9)
 else:
     vista = pdk.ViewState(latitude=df["latitud"].median(), longitude=df["longitud"].median(), zoom=8)
 
@@ -117,7 +128,7 @@ capa = pdk.Layer(
 tooltip = {"html": "<b>{rotulo}</b><br/>{municipio} · {tipo_marca}<br/>"
                    "<b>{precio_txt}</b><br/>{valoracion_txt} {sobre_txt}"}
 st.pydeck_chart(pdk.Deck(layers=[capa], initial_view_state=vista, tooltip=tooltip, map_style="light"),
-                use_container_width=True)
+                height=600)
 st.caption(leyenda)
 
 # Tabla: las más baratas -----------------------------------------------------------------------
@@ -127,5 +138,5 @@ mostrar = {"rotulo": "Gasolinera", "municipio": "Municipio", "provincia": "Provi
            "tipo_marca": "Tipo de marca", f"precio_{c}": "Precio (€/l)"}
 if tiene_modelo:
     mostrar[f"valoracion_{c}"] = "Valoración"
-st.dataframe(tabla[list(mostrar)].rename(columns=mostrar), hide_index=True, use_container_width=True,
-             column_config={"Precio (€/l)": st.column_config.NumberColumn(format="%.3f")})
+tabla = tabla[list(mostrar)].rename(columns=mostrar)
+st.dataframe(tabla.style.format({"Precio (€/l)": lambda v: es(v, 3)}), hide_index=True, width="stretch")

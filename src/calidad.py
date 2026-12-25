@@ -96,6 +96,10 @@ def registro_modelos(base):
         else:
             m = info.get("metricas_2026", {})
             principal = info.get("modelo_principal", "")
+            # La app aplica siempre el modelo prudente (umbral y factor del json). En la gasolina el prudente y el
+            # reentrenado empatan en 2026 (2,60) y el notebook guardó el otro nombre: se muestra el que se usa.
+            if "Modelo prudente" in m:
+                principal = "Modelo prudente"
             filas.append({
                 "modelo": f.stem, "uso en la app": "Previsión a 7 días y consejo",
                 "tipo": f"Predictivo (LightGBM, {principal.lower()})", "carburante": info.get("carburante"),
