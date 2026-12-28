@@ -1,6 +1,6 @@
 {
-  "fecha_datos": "2026-12-24",
-  "gasolineras": 11411,
+  "fecha_datos": "2026-12-27",
+  "gasolineras": 11398,
   "umbral_cara_cent": 3.0,
   "anio_competencia": 2026,
   "metricas_modelo_explicativo": {
@@ -17,13 +17,14 @@
   },
   "prevision": {
     "gasoleo": {
-      "fecha_base": "2026-12-24",
-      "fecha_objetivo": "2026-12-31",
-      "gasolineras": 11341,
-      "cambio_medio_neto_cent": 0.77,
+      "fecha_base": "2026-12-27",
+      "fecha_objetivo": "2027-01-03",
+      "gasolineras": 11300,
+      "cambio_medio_neto_cent": 0.08,
       "pct_consejo": {
-        "Sin consejo claro": 89.0,
-        "Reposta hoy": 11.0
+        "Sin consejo claro": 100.0,
+        "Espera": 0.0,
+        "Reposta hoy": 0.0
       },
       "hay_cambio_fiscal": false,
       "modelo_principal": "Modelo prudente",
@@ -40,22 +41,23 @@
       }
     },
     "gasolina": {
-      "fecha_base": "2026-12-24",
-      "fecha_objetivo": "2026-12-31",
-      "gasolineras": 10990,
-      "cambio_medio_neto_cent": 0.76,
+      "fecha_base": "2026-12-27",
+      "fecha_objetivo": "2027-01-03",
+      "gasolineras": 10954,
+      "cambio_medio_neto_cent": 0.41,
       "pct_consejo": {
-        "Sin consejo claro": 100.0
+        "Sin consejo claro": 100.0,
+        "Espera": 0.0
       },
-      "hay_cambio_fiscal": false,
+      "hay_cambio_fiscal": true,
       "modelo_principal": "Modelo (reentrenado cada mes)",
-      "entrenado_con_datos_hasta": "2026-11-14",
+      "entrenado_con_datos_hasta": "2026-12-17",
       "version_modelo": "v6 (diciembre de 2026)",
-      "umbral_reposta_cent": 2.0,
-      "umbral_espera_cent": 4.0,
-      "mae_2026_modelo": 2.6078,
-      "mae_2026_ingenua": 2.8929,
-      "mejora_2026": 0.0985,
+      "umbral_reposta_cent": 2.5,
+      "umbral_espera_cent": 1.5,
+      "mae_2026_modelo": 2.5077,
+      "mae_2026_ingenua": 2.8846,
+      "mejora_2026": 0.1307,
       "acierto_consejo_2026": {
         "Reposta hoy": 73,
         "Espera": 74
@@ -65,14 +67,14 @@
   "control_actualizacion": [
     {
       "fuente": "Precios del Ministerio",
-      "ultimo_dia": "2026-12-24",
+      "ultimo_dia": "2026-12-27",
       "retraso_dias": 1,
       "retraso_maximo": 2,
       "estado": "OK"
     },
     {
       "fuente": "Tabla B (modelo predictivo)",
-      "ultimo_dia": "2026-12-24",
+      "ultimo_dia": "2026-12-27",
       "retraso_dias": 1,
       "retraso_maximo": 2,
       "estado": "OK"
@@ -80,21 +82,21 @@
     {
       "fuente": "Brent (EIA)",
       "ultimo_dia": "2026-12-22",
-      "retraso_dias": 3,
+      "retraso_dias": 6,
       "retraso_maximo": 10,
       "estado": "OK"
     },
     {
       "fuente": "Tipo de cambio (BCE)",
       "ultimo_dia": "2026-12-24",
-      "retraso_dias": 1,
+      "retraso_dias": 4,
       "retraso_maximo": 10,
       "estado": "OK"
     },
     {
       "fuente": "Refinados (FRED)",
       "ultimo_dia": "2026-12-22",
-      "retraso_dias": 3,
+      "retraso_dias": 6,
       "retraso_maximo": 10,
       "estado": "OK"
     }
@@ -106,8 +108,8 @@
     "ieh_gasolina": 0.27269,
     "norma": "Real Decreto-ley 25/2026: rebaja de 20 céntimos (se mantiene en noviembre y diciembre por la salvaguarda)",
     "proximo_cambio": "2027-01-01",
-    "proximo_norma": "Fin de la rebaja (Real Decreto-ley 25/2026)",
-    "filas": 9
+    "proximo_norma": "Real Decreto-ley 49/2026: prórroga en enero (rebaja de 20 céntimos en gasóleo y 15 en gasolina)",
+    "filas": 10
   },
-  "generado": "2026-12-25 11:53"
+  "generado": "2026-12-28 12:35"
 }
