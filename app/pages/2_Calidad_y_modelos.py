@@ -8,50 +8,17 @@
     5. Últimas actualizaciones (actualizar.py).
 Lee los ficheros que genera src/preparar_app.py.
 """
-import json
-from pathlib import Path
-
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-DATOS = Path(__file__).resolve().parents[1] / "datos"
+from formato import NOMBRES, es, fecha_es, leer_resumen, leer_tabla, pct
 
 st.set_page_config(page_title="Calidad y modelos", page_icon="🛡️", layout="wide")
 
 
-def es(x, decimales=0, signo=False):
-    """Número en formato español: punto para los miles y coma para los decimales (1.234,567).
-    Las celdas vacías se muestran como «—»."""
-    if x is None or pd.isna(x):
-        return "—"
-    x = 0.0 if round(x, decimales) == 0 else x                    # evita "-0,0"
-    texto = f"{x:{'+' if signo else ''},.{decimales}f}"
-    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def pct(x, decimales=0, signo=False):
-    """Proporción (0,33) como porcentaje en formato español (33 %)."""
-    return "—" if x is None or pd.isna(x) else f"{es(100 * x, decimales, signo)} %"
-
-
-def fecha_es(v):
-    """Fecha como 19-12-2026 (vacía si no hay)."""
-    return "—" if v is None or pd.isna(v) or v == "" else f"{pd.Timestamp(v):%d-%m-%Y}"
-
-
-NOMBRES = {"gasoleo": "Gasóleo A", "gasolina": "Gasolina 95"}
-
-
-@st.cache_data
-def cargar():
-    resumen = json.loads((DATOS / "resumen.json").read_text(encoding="utf-8"))
-    leer = lambda nombre: pd.read_parquet(DATOS / nombre) if (DATOS / nombre).exists() else pd.DataFrame()
-    log = pd.read_csv(DATOS / "actualizaciones.csv") if (DATOS / "actualizaciones.csv").exists() else pd.DataFrame()
-    return resumen, leer("modelos.parquet"), leer("monitorizacion.parquet"), log
-
-
-resumen, modelos, monit, log = cargar()
+resumen, modelos = leer_resumen(), leer_tabla("modelos.parquet")
+monit, log = leer_tabla("monitorizacion.parquet"), leer_tabla("actualizaciones.csv")
 
 st.title("🛡️ Calidad del dato y de los modelos")
 st.caption(f"Datos preparados el {pd.Timestamp(resumen.get('generado', resumen['fecha_datos'])):%d-%m-%Y %H:%M} · "
@@ -77,7 +44,7 @@ else:
                  .map(lambda v: "color: #b00020; font-weight: bold" if v == "REVISAR" else
                       ("color: #1a7f37" if v == "OK" else ""), subset=["Estado"]),
                  hide_index=True, width="stretch")
-    st.caption("Los precios deberían llegar hasta ayer. El Brent, el tipo de cambio y los refinados se publican con "
+    st.caption("Los precios deberían llegar hasta ayer y el refinado, hasta el último día laborable. El Brent se publica con "
                "unos días de retraso. Si una fuente no responde, la actualización sigue con los datos anteriores y "
                "aquí aparece como REVISAR.")
 
@@ -105,15 +72,15 @@ if modelos.empty:
 else:
     tabla_mod = modelos.rename(columns={
         "modelo": "Modelo", "uso en la app": "Uso en la app", "tipo": "Tipo", "carburante": "Carburante",
-        "version": "Versión", "datos hasta": "Datos hasta", "validación": "Validación",
+        "datos hasta": "Datos hasta", "validación": "Validación",
         "error (cént./l)": "Error (cént./l)", "referencia (cént./l)": "Referencia (cént./l)", "guardado": "Guardado"})
     tabla_mod["Carburante"] = tabla_mod["Carburante"].map(NOMBRES).fillna(tabla_mod["Carburante"])
     st.dataframe(tabla_mod.style.format(na_rep="—").format({"Error (cént./l)": lambda v: es(v, 2), "Referencia (cént./l)": lambda v: es(v, 2),
                                          "R²": lambda v: es(v, 2), "Datos hasta": fecha_es, "Guardado": fecha_es}),
                  hide_index=True, width="stretch")
     st.caption("Error: error absoluto medio en la validación de cada modelo (explicativo: gasolineras no vistas; "
-               "predictivo: 2026, frente a la referencia «igual que hoy»). En producción, el modelo predictivo se "
-               "reentrena cada mes con los datos nuevos (paso 11 del notebook 06).")
+               "predictivo: 2026, frente a la referencia «igual que hoy»). El modelo predictivo se vuelve a entrenar cada "
+               "trimestre con los datos nuevos (notebook 06, apartado 10).")
 
 # 4. Monitorización ------------------------------------------------------------------------------
 st.subheader("4. ¿Aciertan las previsiones? (monitorización)")
@@ -128,20 +95,19 @@ else:
         st.info(f"Previsiones pendientes de comprobar (aún no hay precio 7 días después): {dias}. "
                 "Se evaluarán solas en la próxima actualización con datos de esos días.")
     if not evaluables.empty:
-        nombres = NOMBRES
         tot = (evaluables.assign(e_m=evaluables["mae_modelo"] * evaluables["evaluadas"],
                                  e_i=evaluables["mae_ingenua"] * evaluables["evaluadas"])
                .groupby("carburante")[["e_m", "e_i", "evaluadas"]].sum())
         cols = st.columns(len(tot))
         for col, (carb, r) in zip(cols, tot.iterrows()):
             m, i = r["e_m"] / r["evaluadas"], r["e_i"] / r["evaluadas"]
-            col.metric(f"{nombres.get(carb, carb)}: error del modelo", f"{es(m, 2)} cént./l",
+            col.metric(f"{NOMBRES[carb]}: error del modelo", f"{es(m, 2)} cént./l",
                        delta=f"{pct(1 - m / i, signo=True)} frente a «igual que hoy» ({es(i, 2)})" if i > 0 else None,
                        delta_color="normal" if m <= i else "inverse")
         largo = evaluables.melt(id_vars=["fecha", "carburante"], value_vars=["mae_modelo", "mae_ingenua"],
                                 var_name="serie", value_name="error")
         largo["serie"] = largo["serie"].map({"mae_modelo": "Modelo", "mae_ingenua": "Igual que hoy"})
-        largo["carburante"] = largo["carburante"].map(nombres)
+        largo["carburante"] = largo["carburante"].map(NOMBRES)
         largo["error_txt"] = largo["error"].map(lambda v: es(v, 2))
         graf = (alt.Chart(largo).mark_line(point=True)
                 .encode(x=alt.X("fecha:T", title="Día de la previsión", axis=alt.Axis(format="%d-%m", labelAngle=0)),
@@ -155,11 +121,11 @@ else:
                 .properties(height=280))
         st.altair_chart(graf, width="stretch")
         detalle = evaluables.rename(columns={
-            "fecha": "Día", "carburante": "Carburante", "previsiones": "Previsiones", "evaluadas": "Evaluadas",
+            "fecha": "Día", "carburante": "Carburante", "modelo": "Modelo", "previsiones": "Previsiones", "evaluadas": "Evaluadas",
             "cambio_real_medio": "Cambio real medio (cént./l)", "mae_modelo": "Error modelo (cént./l)",
             "mae_ingenua": "Error «igual que hoy» (cént./l)", "mejora": "Mejora",
             "acierto_reposta": "Acierto «Reposta hoy»", "acierto_espera": "Acierto «Espera»"})
-        detalle["Carburante"] = detalle["Carburante"].map(nombres).fillna(detalle["Carburante"])
+        detalle["Carburante"] = detalle["Carburante"].map(NOMBRES)
         formatos = {"Día": fecha_es, "Previsiones": es, "Evaluadas": es,
                     **{k: (lambda v: es(v, 2)) for k in ["Cambio real medio (cént./l)", "Error modelo (cént./l)",
                                                          "Error «igual que hoy» (cént./l)"]},
@@ -167,7 +133,8 @@ else:
         st.dataframe(detalle.style.format(na_rep="—").format({k: f for k, f in formatos.items() if k in detalle.columns}),
                      hide_index=True, width="stretch")
     st.caption("Cada previsión se compara con el precio real sin impuestos 7 días después. Si el modelo dejara de "
-               "mejorar a «igual que hoy» durante varias semanas, sería la señal para revisarlo o reentrenarlo.")
+               "mejorar a «igual que hoy» durante varias semanas, sería la señal para revisarlo o reentrenarlo. «Anterior» son "
+               "las previsiones hechas con el primer modelo, que se cambió en diciembre de 2026.")
 
 # 5. Últimas actualizaciones -----------------------------------------------------------------------
 st.subheader("5. Últimas actualizaciones")

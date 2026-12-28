@@ -1,58 +1,31 @@
 """
 Inicio.py · Página principal de la app: mapa de gasolineras.
 
-Se lanza desde la carpeta del TFM (en Anaconda Prompt):
     streamlit run app/Inicio.py
 """
-import json
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-DATOS = Path(__file__).resolve().parent / "datos"
+from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla
 
 st.set_page_config(page_title="Precio del carburante", page_icon="⛽", layout="wide")
 
 
-def es(x, decimales=0):
-    """Número en formato español: punto para los miles y coma para los decimales (1.234,567)."""
-    if x is None or pd.isna(x):
-        return "—"
-    x = 0.0 if round(x, decimales) == 0 else x                    # evita "-0,0"
-    return f"{x:,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-@st.cache_data
-def cargar():
-    gas = pd.read_parquet(DATOS / "gasolineras.parquet")
-    resumen = json.loads((DATOS / "resumen.json").read_text(encoding="utf-8"))
-    return gas, resumen
-
-
-gas, resumen = cargar()
+gas, resumen = leer_tabla("gasolineras.parquet"), leer_resumen()
 fecha = pd.Timestamp(resumen["fecha_datos"])
 
 # Filtros (barra lateral) ----------------------------------------------------------------------
 st.sidebar.header("Filtros")
-nombre_carb = st.sidebar.radio("Carburante", ["Gasóleo A", "Gasolina 95"])
-c = "gasoleo" if nombre_carb == "Gasóleo A" else "gasolina"
-
-provincias = ["Toda España"] + sorted(gas["provincia"].dropna().unique())
-provincia = st.sidebar.selectbox("Provincia", provincias)
-
+c = elegir_carburante()
+df, provincia = elegir_provincia(gas)
 tipos = sorted(gas["tipo_marca"].dropna().unique())
 tipos_sel = st.sidebar.multiselect("Tipo de marca", tipos, default=tipos)
 
-tiene_modelo = f"sobreprecio_{c}" in gas.columns
-opciones_color = ["Precio"] + (["Cara para lo que es"] if tiene_modelo else [])
-color_por = st.sidebar.radio("Colorear por", opciones_color)
+color_por = st.sidebar.radio("Colorear por", ["Precio", "Cara para lo que es"])
 
-df = gas[gas[f"precio_{c}"].notna() & gas["tipo_marca"].isin(tipos_sel)].copy()
-if provincia != "Toda España":
-    df = df[df["provincia"] == provincia]
+df = df[df[f"precio_{c}"].notna() & df["tipo_marca"].isin(tipos_sel)].copy()
 
 # Cabecera ----------------------------------------------------------------------------------------
 st.title("⛽ ¿Dónde repostar?")
@@ -105,12 +78,8 @@ else:
 
 # Texto del tooltip
 df["precio_txt"] = df[f"precio_{c}"].map(lambda v: f"{es(v, 3)} €/l")
-if tiene_modelo:
-    df["valoracion_txt"] = df[f"valoracion_{c}"].astype(str).replace("nan", "Sin valoración")
-    df["sobre_txt"] = df[f"sobreprecio_{c}"].map(
-        lambda v: "" if pd.isna(v) else f"({'+' if v >= 0 else '-'}{es(abs(v), 1)} cént./l)")
-else:
-    df["valoracion_txt"], df["sobre_txt"] = "", ""
+df["valoracion_txt"] = df[f"valoracion_{c}"].astype(str).replace("nan", "Sin valoración")
+df["sobre_txt"] = df[f"sobreprecio_{c}"].map(lambda v: "" if pd.isna(v) else f"({es(v, 1, signo=True)} cént./l)")
 
 # Mapa ------------------------------------------------------------------------------------------------
 if provincia == "Toda España":
@@ -135,8 +104,6 @@ st.caption(leyenda)
 st.subheader("Las 10 más baratas de la selección")
 tabla = df.nsmallest(10, f"precio_{c}")
 mostrar = {"rotulo": "Gasolinera", "municipio": "Municipio", "provincia": "Provincia",
-           "tipo_marca": "Tipo de marca", f"precio_{c}": "Precio (€/l)"}
-if tiene_modelo:
-    mostrar[f"valoracion_{c}"] = "Valoración"
+           "tipo_marca": "Tipo de marca", f"precio_{c}": "Precio (€/l)", f"valoracion_{c}": "Valoración"}
 tabla = tabla[list(mostrar)].rename(columns=mostrar)
 st.dataframe(tabla.style.format({"Precio (€/l)": lambda v: es(v, 3)}), hide_index=True, width="stretch")

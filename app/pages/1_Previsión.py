@@ -4,59 +4,27 @@
 Streamlit la añade sola al menú lateral por estar en la carpeta app/pages/. Lee los ficheros que genera
 src/preparar_app.py (no lee ningún modelo: las previsiones ya vienen calculadas).
 """
-import json
-from pathlib import Path
-
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-DATOS = Path(__file__).resolve().parents[1] / "datos"
+from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla
 
 st.set_page_config(page_title="Previsión a 7 días", page_icon="📈", layout="wide")
-
-
-def es(x, decimales=0, signo=False):
-    """Número en formato español: punto para los miles y coma para los decimales (1.234,567).
-    Con signo=True escribe siempre el signo (+1,5 / -0,6)."""
-    if x is None or pd.isna(x):
-        return "—"
-    x = 0.0 if round(x, decimales) == 0 else x                    # evita "-0,0"
-    texto = f"{x:{'+' if signo else ''},.{decimales}f}"
-    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 EJE_FECHA = alt.Axis(format="%d-%m", labelAngle=0)   # fechas como 21-12 (sin nombres de meses en inglés)
 
 
-@st.cache_data
-def cargar():
-    gas = pd.read_parquet(DATOS / "gasolineras.parquet")
-    hist = pd.read_parquet(DATOS / "historico_90d.parquet")
-    resumen = json.loads((DATOS / "resumen.json").read_text(encoding="utf-8"))
-    return gas, hist, resumen
-
-
-gas, hist, resumen = cargar()
+gas, hist, resumen = leer_tabla("gasolineras.parquet"), leer_tabla("historico_90d.parquet"), leer_resumen()
 
 # Filtros (barra lateral) ----------------------------------------------------------------------
 st.sidebar.header("Filtros")
-nombre_carb = st.sidebar.radio("Carburante", ["Gasóleo A", "Gasolina 95"])
-c = "gasoleo" if nombre_carb == "Gasóleo A" else "gasolina"
-
-if f"prev_precio_{c}" not in gas.columns or c not in resumen.get("prevision", {}):
-    st.warning("Todavía no hay previsión para este carburante: ejecuta `python src/preparar_app.py` "
-               "con los modelos del notebook 06 en la carpeta modelos/.")
-    st.stop()
+c = elegir_carburante()
 info = resumen["prevision"][c]
-
-provincias = ["Toda España"] + sorted(gas["provincia"].dropna().unique())
-provincia = st.sidebar.selectbox("Provincia", provincias)
-df = gas[gas[f"prev_precio_{c}"].notna()].copy()
+df, provincia = elegir_provincia(gas[gas[f"prev_precio_{c}"].notna()])
 if provincia != "Toda España":
-    df = df[df["provincia"] == provincia]
-    municipios = ["Todos"] + sorted(df["municipio"].dropna().unique())
-    municipio = st.sidebar.selectbox("Municipio", municipios)
+    municipio = st.sidebar.selectbox("Municipio", ["Todos"] + sorted(df["municipio"].dropna().unique()))
     if municipio != "Todos":
         df = df[df["municipio"] == municipio]
 
@@ -88,7 +56,7 @@ elif cambio.mean() > 0:
     st.warning(f"**Se esperan subidas:** de media, {es(cambio.mean(), 1)} céntimos por litro en los próximos 7 días.")
 else:
     st.success(f"**Se esperan bajadas:** de media, {es(-cambio.mean(), 1)} céntimos por litro en los próximos 7 días.")
-if df[f"prev_fiscal_{c}"].fillna(False).any():
+if info["hay_cambio_fiscal"]:
     st.info("La previsión incluye el cambio de impuestos que entra en vigor en los próximos 7 días "
             "(calendario fiscal).")
 
@@ -150,18 +118,16 @@ st.altair_chart(grafico, width="stretch")
 
 # Cómo se calcula --------------------------------------------------------------------------------
 with st.expander("¿Cómo se calcula la previsión y cuánto acierta?"):
-    mejora = info.get("mejora_2026")
     st.markdown(f"""
-- El modelo (LightGBM) predice cuánto cambiará en 7 días el **precio sin impuestos** de cada gasolinera, a partir de
-  la evolución reciente del mercado, del Brent y del gasóleo o la gasolina refinados, de su red de marca y de la
-  propia gasolinera.
-- Después se suman los **impuestos** que estarán vigentes dentro de 7 días, según el calendario fiscal.
-- Si el cambio previsto es pequeño, el modelo predice "sin cambio" (modelo prudente): en las semanas tranquilas es lo
-  que mejor funciona.
-- **Consejo:** «Reposta hoy» si se prevé una subida de más de {es(info['umbral_reposta_cent'], 1).replace(',0', '')} céntimos y «Espera»
-  si se prevé una bajada de más de {es(info['umbral_espera_cent'], 1).replace(',0', '')}. Los umbrales se eligieron con datos de 2025.
-- **Acierto en 2026:** error medio de {es(info.get('mae_2026_modelo'), 2)} céntimos/l frente a
-  {es(info.get('mae_2026_ingenua'), 2)} de "igual que hoy"{f' ({es(100 * mejora, 1)} % menos)' if mejora else ''}.
-- **Limitaciones:** el modelo no conoce noticias ni decisiones políticas; si el Gobierno cambia los impuestos sin
-  aviso, la previsión falla en esa cantidad. Es una orientación, no una garantía.
+- **Primer paso, el mercado:** se predice cuánto cambiará el precio medio de España sin impuestos. Se usan los precios de las
+  gasolineras y el precio mayorista del gasóleo o la gasolina ya refinados.
+- **Segundo paso, cada gasolinera:** se predice cómo seguirá al mercado según su historia, su marca, su provincia y sus vecinas.
+- Al final se suman los **impuestos** que habrá dentro de 7 días, según el calendario fiscal.
+- **Consejo:** «Reposta hoy» si se prevé una subida de más de {es(info['umbral_cent'])} céntimo por litro y «Espera» si se prevé una
+  bajada de más de {es(info['umbral_cent'])}. Un céntimo son 50 céntimos de euro en un depósito de 50 litros.
+- **Acierto en 2026:** error medio de {es(info['error_2026'], 2)} céntimos/l, frente a {es(info['error_igual_que_hoy_2026'], 2)} de decir
+  «igual que hoy» ({es(info['mejora_2026'], 1)} % menos).
+- **Limitaciones:** el modelo no conoce noticias ni decisiones políticas. Si el Gobierno cambia los impuestos sin aviso, la
+  previsión falla en esa cantidad. Es una orientación, no una garantía.
 """)
+st.caption("Precio del refinado: U.S. Energy Information Administration. Tipo de cambio: Banco Central Europeo.")

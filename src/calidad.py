@@ -1,166 +1,115 @@
 """
-calidad.py · Gobierno del dato y de los modelos para la app. Lo usa preparar_app.py.
+calidad.py · Gobierno del dato y de los modelos. Lo usan el notebook 02 y preparar_app.py.
 
-Tres funciones:
-    control_actualizacion(base)   ¿hasta qué día llega cada fuente? ¿está al día o hay que revisarla?
-    registro_modelos(base)        qué modelos están en uso, con qué datos se entrenaron y cuánto aciertan
-    monitorizacion(base, hist)    error REAL de las previsiones ya hechas, cuando llega el precio de 7 días después,
-                                  frente a la referencia "igual que hoy"
+    control_actualizacion()   hasta qué día llega cada fuente y si está al día
+    calendario_vigente()      impuestos en vigor y próximo cambio
+    registro_modelos()        qué modelos usa la app, con qué datos se entrenaron y cuánto aciertan
+    monitorizacion(hist)      error real de las previsiones ya hechas, frente a "igual que hoy"
 """
 import json
 from datetime import date, datetime
-from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
 
-# Retraso máximo admitido (días): los precios deberían llegar hasta ayer; el Brent y los refinados se publican tarde
-MAX_RETRASO = {"Precios del Ministerio": 2, "Tabla B (modelo predictivo)": 2, "Brent (EIA)": 10,
-               "Tipo de cambio (BCE)": 10, "Refinados (FRED)": 10}
-PENINSULA = "Península y Baleares"
+from comun import CARBURANTES, DATOS, MODELOS, PENINSULA, impuestos, leer_calendario, ruta
+
+# Fuente -> (fichero, columna que tiene que tener dato, retraso admitido en días)
+FUENTES = {
+    "Precios del Ministerio": ("limpios/precios_diarios/*.parquet", "gasoleo", 2),
+    "Refinado (EIA)": ("externos/refinados.parquet", "refinado_gasoleo_usd_galon", 5),
+    "Tipo de cambio (BCE)": ("externos/brent_eurusd.parquet", "usd_por_eur", 7),
+    "Brent (EIA)": ("externos/brent_eurusd.parquet", "brent_usd_barril", 10),
+}
 
 
-def _ultima_fecha(fichero, columna_no_vacia=None):
-    """Último día con dato de un Parquet (o de una carpeta de Parquet)."""
-    f = Path(fichero)
-    if not f.exists():
-        return None
-    patron = (f / "*.parquet").as_posix() if f.is_dir() else f.as_posix()
-    filtro = f"WHERE {columna_no_vacia} IS NOT NULL" if columna_no_vacia else ""
-    valor = duckdb.sql(f"SELECT MAX(fecha) AS f FROM '{patron}' {filtro}").df().iloc[0, 0]
-    return None if pd.isna(valor) else pd.Timestamp(valor).date()
-
-
-def control_actualizacion(base, hoy=None):
-    """Tabla con el último día de cada fuente, su retraso y su estado (OK / REVISAR).
-    Es la misma comprobación que la sección 8 del notebook 02, para enseñarla en la app."""
-    base = Path(base)
-    hoy = hoy or date.today()
-    fuentes = {
-        "Precios del Ministerio": _ultima_fecha(base / "datos" / "limpios" / "precios_diarios"),
-        "Tabla B (modelo predictivo)": _ultima_fecha(base / "datos" / "modelado" / "tabla_B_diaria.parquet"),
-        "Brent (EIA)": _ultima_fecha(base / "datos" / "externos" / "brent_eurusd.parquet", "brent_usd_barril"),
-        "Tipo de cambio (BCE)": _ultima_fecha(base / "datos" / "externos" / "brent_eurusd.parquet", "usd_por_eur"),
-        "Refinados (FRED)": _ultima_fecha(base / "datos" / "externos" / "refinados.parquet",
-                                          "refinado_gasoleo_usd_galon"),
-    }
-    filas = []
-    for fuente, ultimo in fuentes.items():
-        retraso = (hoy - ultimo).days if ultimo else None
-        filas.append({"fuente": fuente, "ultimo_dia": ultimo, "retraso_dias": retraso,
-                      "retraso_maximo": MAX_RETRASO[fuente],
-                      "estado": "OK" if retraso is not None and retraso <= MAX_RETRASO[fuente] else "REVISAR"})
-    return pd.DataFrame(filas)
-
-
-def calendario_fiscal(base, hoy=None):
-    """Impuestos vigentes hoy y próximo cambio previsto en el calendario fiscal (dato de referencia a mano)."""
-    hoy = pd.Timestamp(hoy or date.today())
-    cal = pd.read_csv(Path(base) / "datos" / "referencia" / "calendario_fiscal.csv", parse_dates=["desde"])
-    cal = cal.sort_values("desde")
-    vigente = cal[cal["desde"] <= hoy].iloc[-1]
-    proximos = cal[cal["desde"] > hoy]
-    return {
-        "vigente_desde": f"{vigente['desde']:%Y-%m-%d}", "iva": float(vigente["iva"]),
-        "ieh_gasoleo": float(vigente["ieh_gasoleo"]), "ieh_gasolina": float(vigente["ieh_gasolina"]),
-        "norma": str(vigente.get("norma", "")),
-        "proximo_cambio": None if proximos.empty else f"{proximos.iloc[0]['desde']:%Y-%m-%d}",
-        "proximo_norma": None if proximos.empty else str(proximos.iloc[0].get("norma", "")),
-        "filas": int(len(cal)),
-    }
-
-
-def registro_modelos(base):
-    """Una fila por modelo guardado en modelos/: qué es, con qué datos se entrenó y cómo se evaluó."""
-    carpeta = Path(base) / "modelos"
-    filas = []
-    for f in sorted(carpeta.glob("modelo_*.json")):
+def control_actualizacion(hoy=None):
+    """Último día de cada fuente, su retraso y su estado (OK / REVISAR)."""
+    hoy, filas = hoy or date.today(), []
+    for fuente, (fichero, columna, admitido) in FUENTES.items():
         try:
-            info = json.loads(f.read_text(encoding="utf-8"))
-        except UnicodeDecodeError:
-            info = json.loads(f.read_text(encoding="cp1252"))
-        fichero_modelo = f.with_suffix(".joblib")
-        if f.stem.startswith("modelo_A"):
-            m = info.get("metricas_prueba", {})
-            filas.append({
-                "modelo": f.stem, "uso en la app": "Cara para lo que es (5 modelos fuera de muestra)",
-                "tipo": "Explicativo (LightGBM)", "carburante": info.get("carburante"),
-                "version": f"años {min(info['anios'])}-{max(info['anios'])}" if info.get("anios") else "",
-                "datos hasta": f"{max(info['anios'])}-12-31" if info.get("anios") else "",
-                "validación": "20 % de gasolineras no vistas",
-                "error (cént./l)": m.get("MAE"), "referencia (cént./l)": None, "R²": m.get("R2"),
-                "guardado": datetime.fromtimestamp(fichero_modelo.stat().st_mtime).strftime("%Y-%m-%d")
-                if fichero_modelo.exists() else "",
-            })
-        else:
-            m = info.get("metricas_2026", {})
-            principal = info.get("modelo_principal", "")
-            # La app aplica siempre el modelo prudente (umbral y factor del json). En la gasolina el prudente y el
-            # reentrenado empatan en 2026 (2,60) y el notebook guardó el otro nombre: se muestra el que se usa.
-            if "Modelo prudente" in m:
-                principal = "Modelo prudente"
-            filas.append({
-                "modelo": f.stem, "uso en la app": "Previsión a 7 días y consejo",
-                "tipo": f"Predictivo (LightGBM, {principal.lower()})", "carburante": info.get("carburante"),
-                "version": info.get("version", ""), "datos hasta": info.get("entrenado_con_datos_hasta", ""),
-                "validación": info.get("validacion", "reentrenamiento mensual, prueba 2026"),
-                "error (cént./l)": m.get(principal, {}).get("MAE (cént./l)"),
-                "referencia (cént./l)": m.get("Referencia ingenua", {}).get("MAE (cént./l)"), "R²": None,
-                "guardado": datetime.fromtimestamp(fichero_modelo.stat().st_mtime).strftime("%Y-%m-%d")
-                if fichero_modelo.exists() else "",
-            })
+            valor = duckdb.sql(f"SELECT MAX(fecha) AS f FROM '{ruta(DATOS / fichero)}' WHERE {columna} IS NOT NULL").df().iloc[0, 0]
+            ultimo = pd.Timestamp(valor).date()
+            retraso = (hoy - ultimo).days
+        except (duckdb.Error, ValueError):                 # el fichero no existe o está vacío
+            ultimo, retraso = None, None
+        filas.append({"fuente": fuente, "ultimo_dia": ultimo, "retraso_dias": retraso, "retraso_maximo": admitido,
+                      "estado": "OK" if retraso is not None and retraso <= admitido else "REVISAR"})
     return pd.DataFrame(filas)
 
 
-def monitorizacion(base, historial):
-    """Compara cada previsión guardada con lo que pasó de verdad 7 días después (precio sin impuestos).
-    Devuelve una fila por día de previsión y carburante: previsiones evaluables, error del modelo, error de
-    "igual que hoy" y acierto de los consejos. Las previsiones cuyo día objetivo aún no tiene precio quedan pendientes."""
-    base = Path(base)
-    if historial is None or historial.empty:
-        return pd.DataFrame()
-    h = historial.copy()
-    h["fecha"] = pd.to_datetime(h["fecha"])
-    h["fecha_objetivo"] = h["fecha"] + pd.Timedelta(days=7)
+def calendario_vigente(hoy=None):
+    """Impuestos en vigor hoy y próximo cambio del calendario fiscal."""
+    hoy, cal = pd.Timestamp(hoy or date.today()), leer_calendario()
+    vigente, proximos = cal[cal["desde"] <= hoy].iloc[-1], cal[cal["desde"] > hoy]
+    return {"vigente_desde": f"{vigente['desde']:%Y-%m-%d}", "norma": str(vigente["norma"]), "iva": float(vigente["iva"]),
+            "ieh_gasoleo": float(vigente["ieh_gasoleo"]), "ieh_gasolina": float(vigente["ieh_gasolina"]),
+            "proximo_cambio": None if proximos.empty else f"{proximos.iloc[0]['desde']:%Y-%m-%d}",
+            "proximo_norma": None if proximos.empty else str(proximos.iloc[0]["norma"])}
 
-    # Precio real de cada gasolinera el día objetivo (solo los días que ya existen en los datos limpios)
-    objetivos = sorted(h["fecha_objetivo"].dt.date.unique())
-    lista = ", ".join(f"DATE '{d:%Y-%m-%d}'" for d in objetivos)
-    precios = (base / "datos" / "limpios" / "precios_diarios" / "*.parquet").as_posix()
-    real = duckdb.sql(f"SELECT fecha, ideess, gasoleo, gasolina FROM '{precios}' WHERE fecha IN ({lista})").df()
-    resumen_pendientes = (h.groupby(["fecha", "carburante"]).size().rename("previsiones").reset_index())
-    if real.empty:
-        resumen_pendientes["evaluadas"] = 0
-        return resumen_pendientes
 
-    real = real.melt(id_vars=["fecha", "ideess"], var_name="carburante", value_name="precio_real").dropna()
-    real["fecha_objetivo"] = pd.to_datetime(real["fecha"])
-    real = real.drop(columns="fecha")
+def registro_modelos():
+    """Una fila por modelo guardado: para qué se usa, con qué datos se entrenó y cómo se evaluó."""
+    filas = []
+    for f in sorted(MODELOS.glob("modelo_*.json")):
+        info = json.loads(f.read_text(encoding="utf-8"))
+        fila = {"modelo": f.stem, "carburante": info["carburante"], "guardado": f"{datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d}"}
+        if "metricas_prueba" in info:                                   # notebook 04
+            fila.update({"uso en la app": "Cara para lo que es", "tipo": "Explicativo (LightGBM)",
+                         "datos hasta": f"{max(info['anios'])}-12-31", "validación": "20 % de gasolineras no vistas",
+                         "error (cént./l)": info["metricas_prueba"]["MAE"], "referencia (cént./l)": None, "R²": info["metricas_prueba"]["R2"]})
+        else:                                                           # notebook 06
+            fila.update({"uso en la app": "Previsión a 7 días y consejo", "tipo": "Predictivo (dos pasos: mercado y gasolinera)",
+                         "datos hasta": info["entrenado_con_datos_hasta"], "validación": "Prueba a ciegas, 2026",
+                         "error (cént./l)": info["error_2026"], "referencia (cént./l)": info["error_igual_que_hoy_2026"], "R²": None})
+        filas.append(fila)
+    return pd.DataFrame(filas)
 
-    # Precio sin impuestos del día objetivo, con los impuestos de ese día (solo en la Península y Baleares)
-    est = pd.read_parquet(base / "datos" / "limpios" / "estaciones.parquet", columns=["ideess", "territorio"])
-    real = real.merge(est, on="ideess", how="left")
-    cal = pd.read_csv(base / "datos" / "referencia" / "calendario_fiscal.csv", parse_dates=["desde"]).sort_values("desde")
-    for c in ["gasoleo", "gasolina"]:
-        sel = real["carburante"] == c
-        t = cal.set_index("desde")[["iva", f"ieh_{c}"]].reindex(real.loc[sel, "fecha_objetivo"], method="ffill")
-        pen = (real.loc[sel, "territorio"] == PENINSULA).to_numpy()
-        real.loc[sel, "neto_real_cent"] = 100 * np.where(
-            pen, real.loc[sel, "precio_real"].to_numpy() / (1 + t["iva"].to_numpy()) - t[f"ieh_{c}"].to_numpy(),
-            real.loc[sel, "precio_real"].to_numpy())
 
-    d = h.merge(real[["fecha_objetivo", "ideess", "carburante", "neto_real_cent"]],
-                on=["fecha_objetivo", "ideess", "carburante"], how="inner")
+def precio_neto_real(dias):
+    """Precio sin impuestos (céntimos/l) de cada gasolinera en los días pedidos."""
+    lista = ", ".join(f"DATE '{d:%Y-%m-%d}'" for d in dias)
+    real = duckdb.sql(f"""SELECT fecha, ideess, gasoleo, gasolina, territorio = '{PENINSULA}' AS peninsula
+                          FROM '{ruta(DATOS / "limpios/precios_diarios/*.parquet")}'
+                          JOIN '{ruta(DATOS / "limpios/estaciones.parquet")}' USING (ideess) WHERE fecha IN ({lista})""").df()
+    trozos = []
+    for c in CARBURANTES:
+        iva, ieh = impuestos(real["fecha"], c)
+        neto = 100 * np.where(real["peninsula"], real[c] / (1 + iva) - ieh, real[c])
+        trozos.append(real[["fecha", "ideess", "peninsula"]].assign(carburante=c, neto_real_cent=neto, surtidor_real_cent=100 * real[c]))
+    return pd.concat(trozos, ignore_index=True).dropna()
+
+
+def surtidor_del_dia(d):
+    """Precio en el surtidor (céntimos/l) del día de la previsión, a partir del precio sin impuestos guardado."""
+    precio = d["neto_hoy_cent"].copy()
+    for c in CARBURANTES:
+        iva, ieh = impuestos(d["fecha"], c)
+        con_impuestos = (d["carburante"] == c) & d["peninsula"].astype(bool)
+        precio = precio.mask(con_impuestos, (d["neto_hoy_cent"] + 100 * ieh) * (1 + iva))
+    return precio
+
+
+def monitorizacion(historial):
+    """Compara cada previsión guardada con lo que pasó 7 días después. El error se mide sin impuestos; el acierto del
+    consejo, con el precio del surtidor, que es lo que paga el conductor. Una fila por día, carburante y modelo.
+    Las previsiones cuyo día objetivo aún no tiene precio quedan con 0 evaluadas."""
+    h = historial.assign(fecha=pd.to_datetime(historial["fecha"]))
+    h["objetivo"] = h["fecha"] + pd.Timedelta(days=7)
+    clave = ["fecha", "carburante", "modelo"]
+    resumen = h.groupby(clave).size().rename("previsiones").reset_index()
+
+    real = precio_neto_real(h["objetivo"].drop_duplicates()).rename(columns={"fecha": "objetivo"})
+    d = h.merge(real, on=["objetivo", "ideess", "carburante"])
     d["cambio_real"] = d["neto_real_cent"] - d["neto_hoy_cent"]
-    d["err_modelo"] = (d["cambio_real"] - d["cambio_previsto_cent"]).abs()
-    d["err_ingenua"] = d["cambio_real"].abs()
-    d["acierta_reposta"] = np.where(d["consejo"] == "Reposta hoy", d["cambio_real"] > 0, np.nan)
-    d["acierta_espera"] = np.where(d["consejo"] == "Espera", d["cambio_real"] < 0, np.nan)
-
-    ev = d.groupby(["fecha", "carburante"]).agg(
-        evaluadas=("err_modelo", "size"), cambio_real_medio=("cambio_real", "mean"),
-        mae_modelo=("err_modelo", "mean"), mae_ingenua=("err_ingenua", "mean"),
-        acierto_reposta=("acierta_reposta", "mean"), acierto_espera=("acierta_espera", "mean")).reset_index()
-    ev["mejora"] = np.where(ev["mae_ingenua"] > 0, 1 - ev["mae_modelo"] / ev["mae_ingenua"].where(ev["mae_ingenua"] > 0), np.nan)
-    return resumen_pendientes.merge(ev, on=["fecha", "carburante"], how="left").fillna({"evaluadas": 0})
+    d["error_modelo"] = (d["cambio_real"] - d["cambio_previsto_cent"]).abs()
+    d["error_ingenua"] = d["cambio_real"].abs()
+    cambio_surtidor = (d["surtidor_real_cent"] - surtidor_del_dia(d)).round(3)      # sin restos de decimales
+    d["sube"] = (cambio_surtidor > 0).where(d["consejo"] == "Reposta hoy").astype(float)
+    d["baja"] = (cambio_surtidor < 0).where(d["consejo"] == "Espera").astype(float)
+    evaluado = d.groupby(clave).agg(evaluadas=("error_modelo", "size"), cambio_real_medio=("cambio_real", "mean"),
+                                    mae_modelo=("error_modelo", "mean"), mae_ingenua=("error_ingenua", "mean"),
+                                    acierto_reposta=("sube", "mean"), acierto_espera=("baja", "mean")).reset_index()
+    evaluado["mejora"] = 1 - evaluado["mae_modelo"] / evaluado["mae_ingenua"]
+    return resumen.merge(evaluado, on=clave, how="left").fillna({"evaluadas": 0})

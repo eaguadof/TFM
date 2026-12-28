@@ -1,5 +1,4 @@
-# Librerías de la app (es lo que instala Streamlit Community Cloud).
-# La app solo lee los ficheros de app/datos/: no necesita LightGBM, DuckDB ni los modelos.
+# Librerías de la app (las que instala Streamlit Community Cloud). La app solo lee app/datos/.
 streamlit>=1.47
 pandas>=2.0
 numpy>=1.26

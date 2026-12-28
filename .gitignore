@@ -1,34 +1,23 @@
-# La barra inicial (/) hace que cada regla afecte SOLO a la carpeta principal del TFM.
-# Sin ella, "datos/" también excluiría app/datos/, que la app publicada necesita.
+# La barra inicial (/) hace que cada regla afecte solo a la carpeta principal.
+# app/datos/ SÍ se sube: son los ficheros pequeños que necesita la app publicada.
 
-# --- Datos: demasiado grandes para GitHub (se regeneran con los notebooks 01 y 02) ---
+# Datos y modelos: se regeneran con los notebooks. Los precios de la EIA no se redistribuyen
 /datos/
 /datos_memoria_hasta_*/
-
-# --- Modelos: se regeneran con el notebook 04 (sección 6.1) y el 06 (paso 11) ---
 /modelos/
 
-# --- Copias ejecutadas que deja actualizar.py (el registro actualizaciones.csv sí se sube) ---
+# Copias ejecutadas y material de trabajo
 /registros/ejecuciones/
-
-# --- Material de trabajo que no forma parte de la entrega ---
 /trabajo/
 
-# --- Ficheros temporales ---
+# Temporales, secretos y sistema
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
 *.zip
-listado_estaciones.xlsx
 ~$*
-
-# --- Secretos (por si alguna vez se usan) ---
 .streamlit/secrets.toml
 .env
-
-# --- Sistema ---
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# app/datos/ SÍ se sube: son los ficheros pequeños (unos 8 MB) que necesita la app publicada
