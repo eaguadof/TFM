@@ -51,3 +51,21 @@ def elegir_provincia(gas):
     """Selector de provincia de la barra lateral. Devuelve las gasolineras elegidas y el nombre de la provincia."""
     provincia = st.sidebar.selectbox("Provincia", ["Toda España"] + sorted(gas["provincia"].dropna().unique()))
     return (gas if provincia == "Toda España" else gas[gas["provincia"] == provincia]), provincia
+
+
+def texto(v):
+    return "—" if v is None or pd.isna(v) or v == "" else str(v)
+
+
+def mostrar_tabla(df, formatos, color=None):
+    """Tabla con los números en formato español y '—' en las celdas vacías. 'formatos' da la función de cada columna
+    numérica o de fecha; el resto se muestra como texto. 'color' es una función opcional: columna -> estilo de la celda."""
+    t = df.apply(lambda col: col.map(formatos.get(col.name, texto)).astype(object))
+    if color:
+        t = t.style.map(color[1], subset=[color[0]])
+    numeros = [c for c in df.columns if c in formatos and pd.api.types.is_numeric_dtype(df[c])]
+    try:
+        config = {c: st.column_config.TextColumn(alignment="right") for c in numeros}
+    except TypeError:                                             # versiones de Streamlit sin esa opción
+        config = None
+    st.dataframe(t, hide_index=True, width="stretch", column_config=config)

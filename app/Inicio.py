@@ -8,7 +8,7 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla
+from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla, mostrar_tabla
 
 st.set_page_config(page_title="Precio del carburante", page_icon="⛽", layout="wide")
 
@@ -44,7 +44,7 @@ col4.metric("Ahorro por depósito (50 l)", f"{es((precio.quantile(0.9) - precio.
             help="Diferencia entre una gasolinera cara (percentil 90) y una barata (percentil 10) de la selección")
 
 # Colores --------------------------------------------------------------------------------------------
-VERDE, AMARILLO, ROJO, GRIS = np.array([26, 150, 65]), np.array([250, 200, 50]), np.array([215, 48, 39]), [160, 160, 160]
+VERDE, AMARILLO, ROJO = np.array([26, 150, 65]), np.array([250, 200, 50]), np.array([215, 48, 39])
 
 
 def degradado(t):
@@ -61,8 +61,8 @@ if color_por == "Precio":
     leyenda = "🟢 de las más baratas · 🟡 precio medio · 🔴 de las más caras (dentro de la selección)"
 else:
     # Tres colores fijos: así destacan las que se salen de lo esperado y las "normales" quedan en segundo plano
-    COLOR_VALORACION = {"Barata para lo que es": [26, 150, 65], "En su precio": [200, 200, 200],
-                        "Cara para lo que es": [215, 48, 39]}
+    COLOR_VALORACION = {"Barata para lo que es": VERDE.tolist(), "En su precio": [200, 200, 200],
+                        "Cara para lo que es": ROJO.tolist()}
     val = df[f"valoracion_{c}"].astype(str)
     df["color"] = [COLOR_VALORACION.get(v, [90, 90, 90]) for v in val]
     df["radio"] = np.where(val == "En su precio", 150, 300)   # las normales, más pequeñas
@@ -83,8 +83,8 @@ df["sobre_txt"] = df[f"sobreprecio_{c}"].map(lambda v: "" if pd.isna(v) else f"(
 
 # Mapa ------------------------------------------------------------------------------------------------
 if provincia == "Toda España":
-    # Centrado algo al sur y al oeste para que entren la Península, Baleares y Canarias
-    vista = pdk.ViewState(latitude=36.0, longitude=-6.5, zoom=4.9)
+    # Península y Baleares; Canarias se ve alejando el mapa o con el filtro de provincia
+    vista = pdk.ViewState(latitude=40.0, longitude=-3.0, zoom=5.2)
 else:
     vista = pdk.ViewState(latitude=df["latitud"].median(), longitude=df["longitud"].median(), zoom=8)
 
@@ -106,4 +106,5 @@ tabla = df.nsmallest(10, f"precio_{c}")
 mostrar = {"rotulo": "Gasolinera", "municipio": "Municipio", "provincia": "Provincia",
            "tipo_marca": "Tipo de marca", f"precio_{c}": "Precio (€/l)", f"valoracion_{c}": "Valoración"}
 tabla = tabla[list(mostrar)].rename(columns=mostrar)
-st.dataframe(tabla.style.format({"Precio (€/l)": lambda v: es(v, 3)}), hide_index=True, width="stretch")
+mostrar_tabla(tabla, {"Precio (€/l)": lambda v: es(v, 3)})
+st.caption("Canarias, Ceuta y Melilla tienen otros impuestos: sus precios no son comparables y no se valoran.")

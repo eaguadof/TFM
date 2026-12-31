@@ -2,9 +2,11 @@
 # app/datos/ SÍ se sube: son los ficheros pequeños que necesita la app publicada.
 
 # Datos y modelos: se regeneran con los notebooks. Los precios de la EIA no se redistribuyen
-/datos/
+/datos/*
+!/datos/referencia/
 /datos_memoria_hasta_*/
 /modelos/
+/modelos_*/
 
 # Copias ejecutadas y material de trabajo
 /registros/ejecuciones/

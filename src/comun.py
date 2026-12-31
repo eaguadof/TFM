@@ -5,7 +5,6 @@ comun.py · Lo que comparten todos los notebooks y la app: carpetas, impuestos, 
 """
 from pathlib import Path
 
-import duckdb
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -13,18 +12,8 @@ import pandas as pd
 RAIZ = Path(__file__).resolve().parents[1]
 FIN_MEMORIA = pd.Timestamp("2026-11-21")            # último día de los datos usados en la memoria
 
-
-def _buscar(nombre):
-    """Busca una carpeta en la raíz del proyecto o un nivel por encima."""
-    for base in (RAIZ, RAIZ.parent):
-        if (base / nombre).exists():
-            return base / nombre
-    return RAIZ / nombre
-
-
-DATOS = _buscar("datos")                             # datos vivos: crecen con cada actualización
-_COPIA = _buscar(f"datos_memoria_hasta_{FIN_MEMORIA:%Y-%m-%d}") / "datos"
-MEMORIA = _COPIA if _COPIA.exists() else DATOS       # copia congelada: con ella se reproducen las cifras
+DATOS = RAIZ / "datos"                                           # datos vivos: crecen con cada actualización
+MEMORIA = RAIZ / "datos_memoria_hasta_2026-11-21" / "datos"      # copia congelada: con ella se reproducen las cifras
 FIGURAS = RAIZ / "figuras"
 MODELOS = RAIZ / "modelos"
 
@@ -40,17 +29,6 @@ AZUL, NARANJA, ROJO, GRIS = "#1f77b4", "#ff7f0e", "#d62728", "#bbbbbb"
 def ruta(p):
     """Ruta como texto con barras normales: es la forma que entiende DuckDB también en Windows."""
     return Path(p).as_posix()
-
-
-def conectar():
-    """Conexión a DuckDB con la memoria limitada, para que funcione en un ordenador de 16 GB."""
-    con = duckdb.connect()
-    con.execute("SET memory_limit = '8GB'")
-    try:
-        con.execute("SET enable_progress_bar = false")       # sin barras de progreso en los notebooks
-    except duckdb.Error:
-        pass                                                 # si falta ipywidgets, ya no se muestran
-    return con
 
 
 # --- Impuestos ----------------------------------------------------------------------------------------------

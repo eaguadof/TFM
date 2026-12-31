@@ -24,9 +24,9 @@ FUENTES = {
 }
 
 
-def control_actualizacion(hoy=None):
+def control_actualizacion():
     """Último día de cada fuente, su retraso y su estado (OK / REVISAR)."""
-    hoy, filas = hoy or date.today(), []
+    hoy, filas = date.today(), []
     for fuente, (fichero, columna, admitido) in FUENTES.items():
         try:
             valor = duckdb.sql(f"SELECT MAX(fecha) AS f FROM '{ruta(DATOS / fichero)}' WHERE {columna} IS NOT NULL").df().iloc[0, 0]
@@ -39,9 +39,9 @@ def control_actualizacion(hoy=None):
     return pd.DataFrame(filas)
 
 
-def calendario_vigente(hoy=None):
+def calendario_vigente():
     """Impuestos en vigor hoy y próximo cambio del calendario fiscal."""
-    hoy, cal = pd.Timestamp(hoy or date.today()), leer_calendario()
+    hoy, cal = pd.Timestamp(date.today()), leer_calendario()
     vigente, proximos = cal[cal["desde"] <= hoy].iloc[-1], cal[cal["desde"] > hoy]
     return {"vigente_desde": f"{vigente['desde']:%Y-%m-%d}", "norma": str(vigente["norma"]), "iva": float(vigente["iva"]),
             "ieh_gasoleo": float(vigente["ieh_gasoleo"]), "ieh_gasolina": float(vigente["ieh_gasolina"]),
@@ -68,7 +68,7 @@ def registro_modelos():
 
 
 def precio_neto_real(dias):
-    """Precio sin impuestos (céntimos/l) de cada gasolinera en los días pedidos."""
+    """Precio con y sin impuestos (céntimos/l) de cada gasolinera en los días pedidos."""
     lista = ", ".join(f"DATE '{d:%Y-%m-%d}'" for d in dias)
     real = duckdb.sql(f"""SELECT fecha, ideess, gasoleo, gasolina, territorio = '{PENINSULA}' AS peninsula
                           FROM '{ruta(DATOS / "limpios/precios_diarios/*.parquet")}'
@@ -77,18 +77,8 @@ def precio_neto_real(dias):
     for c in CARBURANTES:
         iva, ieh = impuestos(real["fecha"], c)
         neto = 100 * np.where(real["peninsula"], real[c] / (1 + iva) - ieh, real[c])
-        trozos.append(real[["fecha", "ideess", "peninsula"]].assign(carburante=c, neto_real_cent=neto, surtidor_real_cent=100 * real[c]))
+        trozos.append(real[["fecha", "ideess"]].assign(carburante=c, neto_real_cent=neto, surtidor_real_cent=100 * real[c]))
     return pd.concat(trozos, ignore_index=True).dropna()
-
-
-def surtidor_del_dia(d):
-    """Precio en el surtidor (céntimos/l) del día de la previsión, a partir del precio sin impuestos guardado."""
-    precio = d["neto_hoy_cent"].copy()
-    for c in CARBURANTES:
-        iva, ieh = impuestos(d["fecha"], c)
-        con_impuestos = (d["carburante"] == c) & d["peninsula"].astype(bool)
-        precio = precio.mask(con_impuestos, (d["neto_hoy_cent"] + 100 * ieh) * (1 + iva))
-    return precio
 
 
 def monitorizacion(historial):
@@ -100,12 +90,14 @@ def monitorizacion(historial):
     clave = ["fecha", "carburante", "modelo"]
     resumen = h.groupby(clave).size().rename("previsiones").reset_index()
 
-    real = precio_neto_real(h["objetivo"].drop_duplicates()).rename(columns={"fecha": "objetivo"})
-    d = h.merge(real, on=["objetivo", "ideess", "carburante"])
-    d["cambio_real"] = d["neto_real_cent"] - d["neto_hoy_cent"]
+    # Los dos precios se calculan con el calendario fiscal actual: si se corrige un impuesto, no quedan mezclados
+    final = precio_neto_real(h["objetivo"].drop_duplicates()).rename(columns={"fecha": "objetivo"})
+    inicial = precio_neto_real(h["fecha"].drop_duplicates()).rename(columns={"neto_real_cent": "neto_inicial", "surtidor_real_cent": "surtidor_inicial"})
+    d = h.merge(final, on=["objetivo", "ideess", "carburante"]).merge(inicial, on=["fecha", "ideess", "carburante"])
+    d["cambio_real"] = d["neto_real_cent"] - d["neto_inicial"]
     d["error_modelo"] = (d["cambio_real"] - d["cambio_previsto_cent"]).abs()
     d["error_ingenua"] = d["cambio_real"].abs()
-    cambio_surtidor = (d["surtidor_real_cent"] - surtidor_del_dia(d)).round(3)      # sin restos de decimales
+    cambio_surtidor = (d["surtidor_real_cent"] - d["surtidor_inicial"]).round(3)      # sin restos de decimales
     d["sube"] = (cambio_surtidor > 0).where(d["consejo"] == "Reposta hoy").astype(float)
     d["baja"] = (cambio_surtidor < 0).where(d["consejo"] == "Espera").astype(float)
     evaluado = d.groupby(clave).agg(evaluadas=("error_modelo", "size"), cambio_real_medio=("cambio_real", "mean"),

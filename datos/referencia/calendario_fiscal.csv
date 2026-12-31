@@ -1,0 +1,11 @@
+desde,iva,ieh_gasoleo,ieh_gasolina,norma
+2007-01-01,0.16,0.379,0.47269,Situación inicial (IVA del 16 %)
+2010-07-01,0.18,0.379,0.47269,Ley 26/2009 de Presupuestos: IVA del 18 %
+2012-09-01,0.21,0.379,0.47269,Real Decreto-ley 20/2012: IVA del 21 %
+2026-03-22,0.10,0.330,0.359,Real Decreto-ley 7/2026: IVA del 10 % e impuesto al mínimo de la UE
+2026-07-01,0.21,0.229,0.32269,Real Decreto-ley 18/2026: IVA del 21 % y rebaja de 15 céntimos
+2026-08-01,0.21,0.279,0.37269,Real Decreto-ley 18/2026: rebaja de 10 céntimos
+2026-09-01,0.21,0.179,0.42269,Real Decreto-ley 18/2026: rebaja de 5 céntimos (20 en gasóleo por la cláusula de salvaguarda)
+2026-10-01,0.21,0.179,0.27269,Real Decreto-ley 25/2026: rebaja de 20 céntimos (se mantiene en noviembre y diciembre por la salvaguarda)
+2027-01-01,0.21,0.179,0.32269,Real Decreto-ley 49/2026: prórroga en enero (rebaja de 20 céntimos en gasóleo y 15 en gasolina)
+2027-02-01,0.21,0.379,0.47269,Fin de la rebaja (Real Decreto-ley 49/2026)

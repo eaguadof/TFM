@@ -14,12 +14,13 @@ La app nunca lee los 69 millones de precios: solo lo que este programa deja en a
 """
 import json
 
+import duckdb
 import joblib
 import numpy as np
 import pandas as pd
 
 from calidad import calendario_vigente, control_actualizacion, monitorizacion, registro_modelos
-from comun import CARBURANTES, DATOS, MODELOS, ORDEN_MARCA, PENINSULA, RAIZ, conectar, impuestos, ruta
+from comun import CARBURANTES, DATOS, MODELOS, ORDEN_MARCA, PENINSULA, RAIZ, impuestos, ruta
 from variables_modelo import HORIZONTE, Datos, prever
 
 SALIDA = RAIZ / "app" / "datos"
@@ -33,13 +34,12 @@ UMBRAL_CARA = 3.0            # céntimos/l: es el error medio del modelo explica
 def leer_historico():
     """Precios de los últimos 90 días y diferencia de cada gasolinera con la media de su provincia."""
     ficheros = [ruta(f) for f in sorted((DATOS / "limpios" / "precios_diarios").glob("precios_*.parquet"))[-2:]]
-    hist = conectar().sql(f"""
+    return duckdb.sql(f"""
         SELECT fecha, ideess, gasoleo::FLOAT AS gasoleo, gasolina::FLOAT AS gasolina,
                100 * (gasoleo - AVG(gasoleo) OVER p) AS dif_gasoleo, 100 * (gasolina - AVG(gasolina) OVER p) AS dif_gasolina
         FROM read_parquet({ficheros})
         WHERE fecha > (SELECT MAX(fecha) FROM read_parquet({ficheros})) - INTERVAL {DIAS_HISTORICO} DAY
         WINDOW p AS (PARTITION BY fecha, idprovincia)""").df()
-    return hist
 
 
 def situacion_actual(hist):
@@ -51,7 +51,6 @@ def situacion_actual(hist):
     for c in CARBURANTES:
         reciente = hist[hist["fecha"] > ultimo - pd.Timedelta(days=DIAS_VIGENTE)].dropna(subset=[c]).sort_values("fecha")
         columnas[f"precio_{c}"] = reciente.groupby("ideess")[c].last()
-        columnas[f"fecha_{c}"] = reciente.groupby("ideess")["fecha"].last()
         mes = hist[hist["fecha"] > ultimo - pd.Timedelta(days=DIAS_DIFERENCIAL)]
         columnas[f"dif_prov_{c}"] = mes.groupby("ideess")[f"dif_{c}"].mean()
     gas = est.merge(pd.DataFrame(columnas).rename_axis("ideess").reset_index(), on="ideess")
@@ -73,7 +72,6 @@ def cara_para_lo_que_es(gas, c):
     x["margen"] = x["margen"].fillna("N")
     x["es_24h"] = x["es_24h"].astype(int)
     x["anio"] = max(info["anios"])                       # el modelo solo conoce los años con los que se entrenó
-    x["dist_barata_km"] = x["dist_barata_km"].fillna(gas["dist_barata_km"].max())
     for v in info["categoricas"]:
         x[v] = pd.Categorical(x[v].astype(str), categories=info["categorias"][v])
 
@@ -88,7 +86,6 @@ def cara_para_lo_que_es(gas, c):
     gas[f"valoracion_{c}"] = pd.cut(gas[f"sobreprecio_{c}"], [-np.inf, -UMBRAL_CARA, UMBRAL_CARA, np.inf],
                                     labels=["Barata para lo que es", "En su precio", "Cara para lo que es"])
     print(f"{c}: {gas[f'valoracion_{c}'].value_counts().to_dict()}")
-    return info["metricas_prueba"]
 
 
 def prevision(gas, c):
@@ -111,11 +108,11 @@ def prevision(gas, c):
     p[f"prev_consejo_{c}"] = p["consejo"]
 
     cambia_impuesto = bool(iva[0] != iva[1] or ieh[0] != ieh[1])
-    resumen = {"fecha_base": f"{hoy:%Y-%m-%d}", "fecha_objetivo": f"{objetivo:%Y-%m-%d}", "gasolineras": len(p),
-               "cambio_mercado_neto_cent": round(float(cambio_mercado), 2), "hay_cambio_fiscal": cambia_impuesto, "umbral_cent": umbral,
-               "pct_consejo": p["consejo"].value_counts(normalize=True).mul(100).round(1).to_dict(),
+    resumen = {"fecha_base": f"{hoy:%Y-%m-%d}", "fecha_objetivo": f"{objetivo:%Y-%m-%d}",
+               "hay_cambio_fiscal": cambia_impuesto, "umbral_cent": umbral,
                **{k: info[k] for k in ("entrenado_con_datos_hasta", "error_2026", "error_igual_que_hoy_2026", "mejora_2026", "acierto_consejo_2026")}}
-    print(f"{c}: previsión para {len(p):,} gasolineras, mercado {cambio_mercado:+.2f} céntimos, consejos {resumen['pct_consejo']}")
+    consejos = p["consejo"].value_counts(normalize=True).mul(100).round(1).to_dict()
+    print(f"{c}: previsión para {len(p):,} gasolineras, mercado {cambio_mercado:+.2f} céntimos, consejos {consejos}")
     gas = gas.merge(p[["ideess", f"prev_precio_{c}", f"prev_cambio_{c}", f"prev_consejo_{c}"]], on="ideess", how="left")
     historial = p[["fecha", "ideess", "neto_hoy_cent", "cambio_previsto_cent", "consejo"]].assign(carburante=c, modelo="dos pasos")
     return gas, historial, resumen
@@ -128,9 +125,9 @@ def main():
     ultimo = hist["fecha"].max()
     print(f"{len(gas):,} gasolineras con precio reciente; datos hasta el {ultimo:%d-%m-%Y}")
 
-    metricas, resumenes, nuevas = {}, {}, []
+    resumenes, nuevas = {}, []
     for c in CARBURANTES:
-        metricas[c] = cara_para_lo_que_es(gas, c)
+        cara_para_lo_que_es(gas, c)
         gas, previsiones, resumenes[c] = prevision(gas, c)
         nuevas.append(previsiones)
 
@@ -142,9 +139,9 @@ def main():
     historial["fecha"] = pd.to_datetime(historial["fecha"])
     historial = historial.drop_duplicates(["fecha", "ideess", "carburante"], keep="last")[nuevas[0].columns]
 
-    prefijos = ("precio_", "fecha_", "dif_prov_", "esperado_", "sobreprecio_", "valoracion_", "prev_")
-    columnas = ["ideess", "rótulo", "marca", "tipo_marca", "provincia", "municipio", "latitud", "longitud_wgs84", "es_24h",
-                "horario", "competidores_3km", "baratas_3km"] + [c for c in gas.columns if c.startswith(prefijos)]
+    # Solo las columnas que enseña la app
+    prefijos = ("precio_", "sobreprecio_", "valoracion_", "prev_")
+    columnas = ["ideess", "rótulo", "tipo_marca", "provincia", "municipio", "latitud", "longitud_wgs84"] + [c for c in gas.columns if c.startswith(prefijos)]
     gas = gas[columnas].rename(columns={"rótulo": "rotulo", "longitud_wgs84": "longitud"})
 
     control = control_actualizacion()
@@ -158,9 +155,8 @@ def main():
     if registro.exists():
         pd.read_csv(registro).tail(30).to_csv(SALIDA / "actualizaciones.csv", index=False)
     resumen = {"fecha_datos": f"{ultimo:%Y-%m-%d}", "gasolineras": len(gas), "umbral_cara_cent": UMBRAL_CARA,
-               "metricas_modelo_explicativo": metricas, "prevision": resumenes,
-               "control_actualizacion": control.to_dict(orient="records"), "calendario_fiscal": calendario_vigente(),
-               "generado": f"{pd.Timestamp.now():%Y-%m-%d %H:%M}"}
+               "prevision": resumenes, "control_actualizacion": control.to_dict(orient="records"),
+               "calendario_fiscal": calendario_vigente(), "generado": f"{pd.Timestamp.now():%Y-%m-%d %H:%M}"}
     (SALIDA / "resumen.json").write_text(json.dumps(resumen, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     print(f"Datos de la app guardados en {SALIDA.relative_to(RAIZ)}")
 

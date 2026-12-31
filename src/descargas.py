@@ -30,6 +30,7 @@ URL_PRECIOS = ("https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/Pre
 PRIMER_DIA = date(2007, 1, 1)
 DIAS_SIN_DATOS = {date(2025, 5, 21), date(2025, 5, 22)}      # no existen en la fuente
 PAUSA = 2                                                     # segundos entre peticiones
+MAX_FALLOS_SEGUIDOS = 2                                       # con dos seguidos se da por caído el servidor
 
 
 def descargar_dia(dia):
@@ -65,10 +66,10 @@ def dias_pendientes(hasta):
     return [d for d in todos if d not in ya and d not in DIAS_SIN_DATOS]
 
 
-def actualizar_precios(hasta=None, max_fallos_seguidos=2):
+def actualizar_precios():
     """Descarga los días que faltan hasta ayer, un fichero por día. Los que fallen se piden en la próxima ejecución."""
     RAW.mkdir(parents=True, exist_ok=True)
-    pendientes = dias_pendientes(hasta or date.today() - timedelta(days=1))
+    pendientes = dias_pendientes(hasta=date.today() - timedelta(days=1))
     guardados, fallidos, seguidos = 0, [], 0
     for dia in pendientes:
         try:
@@ -81,7 +82,7 @@ def actualizar_precios(hasta=None, max_fallos_seguidos=2):
             print(e)
             fallidos.append(dia)
             seguidos += 1
-            if seguidos >= max_fallos_seguidos:
+            if seguidos >= MAX_FALLOS_SEGUIDOS:
                 print("El servidor parece caído: se para la descarga. Prueba más tarde.")
                 break
         time.sleep(PAUSA)

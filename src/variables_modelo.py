@@ -49,15 +49,22 @@ def refinado_conocido(base, carburante, dias, retraso_extra=0):
     return (100 * s / LITROS_POR_GALON / cambio).to_numpy()
 
 
+def variables_refinado(refinado, mercado):
+    """Las 7 variables del refinado: cuánto ha cambiado y si el margen (mercado menos refinado) es alto o bajo."""
+    ref, margen = pd.Series(refinado), pd.Series(mercado) - pd.Series(refinado)
+    v = {f"r{k}": ref - ref.shift(k) for k in (3, 7, 14, 28)}
+    v.update({f"gap_r{k}": margen - margen.rolling(k, min_periods=k // 2).mean() for k in (56, 180, 365)})
+    return pd.DataFrame(v)
+
+
 class Datos:
     """Precios de todas las gasolineras en una matriz (filas = gasolineras, columnas = días)."""
 
-    def __init__(self, carburante, base=DATOS, desde="2007-01-01", hasta=None, retraso_refinado=0):
-        self.c, base = carburante, Path(base)
+    def __init__(self, carburante, base=DATOS, desde="2007-01-01"):
+        base = Path(base)
         ficheros = {int(f.stem[-4:]): f for f in (base / "limpios" / "precios_diarios").glob("precios_*.parquet")}
-        if hasta is None:
-            ultimo = ruta(ficheros[max(ficheros)])
-            hasta = duckdb.sql(f"SELECT MAX(fecha) AS f FROM '{ultimo}' WHERE {carburante} > 0").df().iloc[0, 0]
+        ultimo = ruta(ficheros[max(ficheros)])
+        hasta = duckdb.sql(f"SELECT MAX(fecha) AS f FROM '{ultimo}' WHERE {carburante} > 0").df().iloc[0, 0]
         self.dias = pd.date_range(desde, pd.Timestamp(hasta).normalize())
         self.est = pd.read_parquet(base / "limpios" / "estaciones.parquet").sort_values("ideess").reset_index(drop=True)
         self.pen = (self.est["territorio"] == PENINSULA).to_numpy()      # aquí se aplican IVA e impuesto
@@ -87,7 +94,7 @@ class Datos:
             self._quitar_salto_fiscal()
             self._indices()
         self._vecinas()
-        self._tabla_mercado(refinado_conocido(base, carburante, self.dias, retraso_refinado))
+        self._tabla_mercado(refinado_conocido(base, carburante, self.dias))
 
     def t(self, fecha):
         """Fecha -> número de día."""
@@ -179,34 +186,31 @@ class Datos:
     def _tabla_mercado(self, refinado):
         """Una fila por día: tendencia del mercado, amplitud, volatilidad, refinado y margen."""
         m, dif = pd.Series(self.mkt), pd.Series(self.sube - self.baja)
-        ref = pd.Series(refinado)
         self.refinado = refinado
         M = {f"m{k}": m - m.shift(k) for k in (1, 2, 3, 7, 14, 28)}
         M.update({"net1": dif, "net3": dif.rolling(3).mean(), "net7": dif.rolling(7).mean()})
-        M.update({f"r{k}": ref - ref.shift(k) for k in (3, 7, 14, 28)})
-        margen = m - ref
-        M.update({f"gap_r{k}": margen - margen.rolling(k, min_periods=k // 2).mean() for k in (56, 180, 365)})
+        M.update(variables_refinado(refinado, self.mkt))
         M["vol56"] = pd.Series(self.mkt_d).rolling(56, min_periods=20).std()
         self.M = pd.DataFrame(M).astype("float32")
 
     # ------------------------------------------------------------------------------------------ uso
-    def objetivo(self, i, t, h=HORIZONTE):
-        """Lo que se predice: precio sin impuestos dentro de h días menos el de hoy (sin rellenar huecos)."""
-        y = np.full(len(i), np.nan, "float32")
+    def objetivo(self, i, t):
+        """Lo que se predice: precio sin impuestos dentro de 7 días menos el de hoy (sin rellenar huecos)."""
+        h, y = HORIZONTE, np.full(len(i), np.nan, "float32")
         ok = t + h < self.neto.shape[1]
         y[ok] = self.neto[i[ok], t[ok] + h] - self.neto[i[ok], t[ok]]
         return y
 
-    def cruza_fiscal(self, t, h=HORIZONTE):
-        """True si entre hoy y dentro de h días cambia algún impuesto."""
-        return np.searchsorted(self.t_fiscal, t + h, side="right") > np.searchsorted(self.t_fiscal, t, side="right")
+    def cruza_fiscal(self, t):
+        """True si entre hoy y dentro de 7 días cambia algún impuesto."""
+        return np.searchsorted(self.t_fiscal, t + HORIZONTE, side="right") > np.searchsorted(self.t_fiscal, t, side="right")
 
-    def muestra(self, desde, por_dia=None, semilla=1):
-        """Gasolineras con precio cada día desde 'desde': 'por_dia' al azar, o todas."""
-        azar, I, T = np.random.default_rng(semilla), [], []
+    def muestra(self, desde, por_dia):
+        """Cada día desde 'desde', 'por_dia' gasolineras con precio elegidas al azar (todas si hay menos)."""
+        azar, I, T = np.random.default_rng(1), [], []
         for t in range(self.t(desde), len(self.dias)):
             q = np.where(np.isfinite(self.neto[:, t]))[0]
-            if por_dia and por_dia < len(q):
+            if por_dia < len(q):
                 q = np.sort(azar.choice(q, por_dia, replace=False))
             I.append(q)
             T.append(np.full(len(q), t))
@@ -303,10 +307,10 @@ def escala(vol56):
     return np.sqrt(np.maximum(vol56, 0.05)).clip(0.25, 1.6)
 
 
-def prever(d, guardado, dia=None):
-    """Previsión a 7 días de todas las gasolineras con precio en 'dia' (por defecto, el último con datos).
-    'guardado' es el fichero modelo_<carburante>.joblib que crea el notebook 06. Lo usa la app."""
-    t0 = d.t(dia) if dia is not None else len(d.dias) - 1
+def prever(d, guardado):
+    """Previsión a 7 días de todas las gasolineras con precio el último día con datos.
+    'guardado' es el fichero modelo_B_<carburante>.joblib que crea el notebook 06. Lo usa la app."""
+    t0 = len(d.dias) - 1
     if list(d.nombres_red) != guardado["redes"]:
         raise ValueError("Las redes han cambiado desde que se entrenó el modelo: hay que reentrenarlo")
     i = np.where(np.isfinite(d.neto[:, t0]))[0]

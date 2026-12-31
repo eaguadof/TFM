@@ -1,0 +1,20 @@
+# Versiones exactas con las que se ha ejecutado todo (Python 3.13, diciembre de 2026).
+# Úsalo si con requirements-analisis.txt falla algo o no coinciden las cifras.
+altair==6.4.0
+duckdb==2.0.1
+ipykernel==7.4.0
+joblib==1.6.0
+lightgbm==4.7.0
+matplotlib==3.11.2
+nbconvert==7.18.0
+numpy==2.5.3
+pandas==3.0.5
+pyarrow==26.0.1
+pydeck==0.9.4
+requests==2.34.2
+scikit-learn==1.9.1
+scipy==1.18.1
+statsmodels==0.15.0
+streamlit==1.69.0
+xlrd==2.0.2
+jupyter

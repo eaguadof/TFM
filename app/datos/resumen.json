@@ -2,30 +2,12 @@
   "fecha_datos": "2026-12-27",
   "gasolineras": 11398,
   "umbral_cara_cent": 3.0,
-  "metricas_modelo_explicativo": {
-    "gasoleo": {
-      "MAE": 2.9734,
-      "RMSE": 4.3687,
-      "R2": 0.6299
-    },
-    "gasolina": {
-      "MAE": 2.8004,
-      "RMSE": 4.0777,
-      "R2": 0.6417
-    }
-  },
   "prevision": {
     "gasoleo": {
       "fecha_base": "2026-12-27",
       "fecha_objetivo": "2027-01-03",
-      "gasolineras": 11300,
-      "cambio_mercado_neto_cent": -0.45,
       "hay_cambio_fiscal": false,
       "umbral_cent": 1.0,
-      "pct_consejo": {
-        "Sin consejo claro": 93.3,
-        "Espera": 6.7
-      },
       "entrenado_con_datos_hasta": "2026-12-24",
       "error_2026": 3.24,
       "error_igual_que_hoy_2026": 3.82,
@@ -38,15 +20,8 @@
     "gasolina": {
       "fecha_base": "2026-12-27",
       "fecha_objetivo": "2027-01-03",
-      "gasolineras": 10954,
-      "cambio_mercado_neto_cent": 0.57,
       "hay_cambio_fiscal": true,
       "umbral_cent": 1.0,
-      "pct_consejo": {
-        "Reposta hoy": 95.3,
-        "Sin consejo claro": 4.7,
-        "Espera": 0.0
-      },
       "entrenado_con_datos_hasta": "2026-12-24",
       "error_2026": 2.45,
       "error_igual_que_hoy_2026": 2.89,
@@ -61,28 +36,28 @@
     {
       "fuente": "Precios del Ministerio",
       "ultimo_dia": "2026-12-27",
-      "retraso_dias": 1,
+      "retraso_dias": 4,
       "retraso_maximo": 2,
-      "estado": "OK"
+      "estado": "REVISAR"
     },
     {
       "fuente": "Refinado (EIA)",
       "ultimo_dia": "2026-12-22",
-      "retraso_dias": 6,
+      "retraso_dias": 9,
       "retraso_maximo": 5,
       "estado": "REVISAR"
     },
     {
       "fuente": "Tipo de cambio (BCE)",
       "ultimo_dia": "2026-12-24",
-      "retraso_dias": 4,
+      "retraso_dias": 7,
       "retraso_maximo": 7,
       "estado": "OK"
     },
     {
       "fuente": "Brent (EIA)",
       "ultimo_dia": "2026-12-22",
-      "retraso_dias": 6,
+      "retraso_dias": 9,
       "retraso_maximo": 10,
       "estado": "OK"
     }
@@ -96,5 +71,5 @@
     "proximo_cambio": "2027-01-01",
     "proximo_norma": "Real Decreto-ley 49/2026: prórroga en enero (rebaja de 20 céntimos en gasóleo y 15 en gasolina)"
   },
-  "generado": "2026-12-28 12:50"
+  "generado": "2026-12-31 16:24"
 }

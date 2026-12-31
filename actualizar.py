@@ -23,7 +23,7 @@ sys.path.append(str(RAIZ / "src"))
 import duckdb  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from comun import DATOS, FIN_MEMORIA, MEMORIA, ruta  # noqa: E402
+from comun import DATOS, MEMORIA, ruta  # noqa: E402
 
 EJECUCIONES = RAIZ / "registros" / "ejecuciones"
 REGISTRO = RAIZ / "registros" / "actualizaciones.csv"
@@ -39,12 +39,11 @@ def ultimo_dia():
 
 def hacer_copia():
     """Copia los datos con los que se hizo la memoria. Los datos en bruto no se copian porque nunca cambian."""
-    destino = DATOS.parent / f"datos_memoria_hasta_{FIN_MEMORIA:%Y-%m-%d}"
-    if destino.exists():
-        sys.exit(f"La copia ya existe: {destino.name}. No se toca.")
+    if MEMORIA.exists():
+        sys.exit("La copia ya existe. No se toca.")
     for carpeta in ("limpios", "modelado", "referencia", "externos"):
-        shutil.copytree(DATOS / carpeta, destino / "datos" / carpeta)
-    print(f"Copia guardada en {destino}")
+        shutil.copytree(DATOS / carpeta, MEMORIA / carpeta)
+    print(f"Copia guardada en {MEMORIA}")
 
 
 def ejecutar(orden):
@@ -73,7 +72,7 @@ def main():
     opciones = p.parse_args()
     if opciones.hacer_copia:
         return hacer_copia()
-    if MEMORIA == DATOS and not opciones.solo_app:
+    if not MEMORIA.exists() and not opciones.solo_app:
         sys.exit("ALTO: falta la copia de los datos de la memoria. Sin ella no se podrían reproducir sus cifras.\n"
                  "Créala primero con:  python actualizar.py --hacer-copia")
 

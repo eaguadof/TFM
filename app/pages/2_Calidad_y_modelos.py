@@ -12,9 +12,10 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from formato import NOMBRES, es, fecha_es, leer_resumen, leer_tabla, pct
+from formato import NOMBRES, es, fecha_es, leer_resumen, leer_tabla, mostrar_tabla, pct
 
 st.set_page_config(page_title="Calidad y modelos", page_icon="🛡️", layout="wide")
+MODELO_ACTUAL = "dos pasos"                                       # nombre que preparar_app.py guarda en cada previsión
 
 
 resumen, modelos = leer_resumen(), leer_tabla("modelos.parquet")
@@ -39,11 +40,8 @@ else:
             + ". La app sigue funcionando con los últimos datos disponibles.")
     tabla = control.rename(columns={"fuente": "Fuente", "ultimo_dia": "Último día", "retraso_dias": "Retraso (días)",
                                     "retraso_maximo": "Retraso admitido (días)", "estado": "Estado"})
-    st.dataframe(tabla.style.format(na_rep="—")
-                 .format({"Último día": fecha_es, "Retraso (días)": es, "Retraso admitido (días)": es})
-                 .map(lambda v: "color: #b00020; font-weight: bold" if v == "REVISAR" else
-                      ("color: #1a7f37" if v == "OK" else ""), subset=["Estado"]),
-                 hide_index=True, width="stretch")
+    mostrar_tabla(tabla, {"Último día": fecha_es, "Retraso (días)": es, "Retraso admitido (días)": es},
+                  color=("Estado", lambda v: {"REVISAR": "color: #d1495b; font-weight: bold", "OK": "color: #2e9e5b"}.get(v, "")))
     st.caption("Los precios deberían llegar hasta ayer y el refinado, hasta el último día laborable. El Brent se publica con "
                "unos días de retraso. Si una fuente no responde, la actualización sigue con los datos anteriores y "
                "aquí aparece como REVISAR.")
@@ -56,10 +54,10 @@ if cal:
     a.metric("IVA vigente", pct(cal['iva']))
     b.metric("Impuesto sobre Hidrocarburos (gasóleo)", f"{es(cal['ieh_gasoleo'], 3)} €/l")
     c_.metric("Impuesto sobre Hidrocarburos (gasolina)", f"{es(cal['ieh_gasolina'], 3)} €/l")
-    texto = f"Vigente desde el {pd.Timestamp(cal['vigente_desde']):%d-%m-%Y} ({cal['norma']})."
+    texto = f"Vigente desde el {pd.Timestamp(cal['vigente_desde']):%d-%m-%Y} · {cal['norma']}."
     if cal.get("proximo_cambio"):
-        texto += (f" **Próximo cambio previsto: {pd.Timestamp(cal['proximo_cambio']):%d-%m-%Y}** "
-                  f"({cal['proximo_norma']}). Si el Gobierno lo prorroga o lo modifica, hay que actualizar "
+        texto += (f" **Próximo cambio: {pd.Timestamp(cal['proximo_cambio']):%d-%m-%Y}** "
+                  f"· {cal['proximo_norma']}. Si el Gobierno lo prorroga o lo modifica, hay que actualizar "
                   f"`datos/referencia/calendario_fiscal.csv`.")
     st.markdown(texto)
     st.caption("El calendario es un dato de referencia mantenido a mano a partir del BOE. Con él se quitan los "
@@ -75,9 +73,8 @@ else:
         "datos hasta": "Datos hasta", "validación": "Validación",
         "error (cént./l)": "Error (cént./l)", "referencia (cént./l)": "Referencia (cént./l)", "guardado": "Guardado"})
     tabla_mod["Carburante"] = tabla_mod["Carburante"].map(NOMBRES).fillna(tabla_mod["Carburante"])
-    st.dataframe(tabla_mod.style.format(na_rep="—").format({"Error (cént./l)": lambda v: es(v, 2), "Referencia (cént./l)": lambda v: es(v, 2),
-                                         "R²": lambda v: es(v, 2), "Datos hasta": fecha_es, "Guardado": fecha_es}),
-                 hide_index=True, width="stretch")
+    mostrar_tabla(tabla_mod, {"Error (cént./l)": lambda v: es(v, 2), "Referencia (cént./l)": lambda v: es(v, 2),
+                              "R²": lambda v: es(v, 2), "Datos hasta": fecha_es, "Guardado": fecha_es})
     st.caption("Error: error absoluto medio en la validación de cada modelo (explicativo: gasolineras no vistas; "
                "predictivo: 2026, frente a la referencia «igual que hoy»). El modelo predictivo se vuelve a entrenar cada "
                "trimestre con los datos nuevos (notebook 06, apartado 10).")
@@ -95,8 +92,13 @@ else:
         st.info(f"Previsiones pendientes de comprobar (aún no hay precio 7 días después): {dias}. "
                 "Se evaluarán solas en la próxima actualización con datos de esos días.")
     if not evaluables.empty:
-        tot = (evaluables.assign(e_m=evaluables["mae_modelo"] * evaluables["evaluadas"],
-                                 e_i=evaluables["mae_ingenua"] * evaluables["evaluadas"])
+        # Las cifras grandes son del modelo en uso. Mientras no tenga previsiones comprobadas, son del anterior, y se dice
+        actuales = evaluables[evaluables["modelo"] == MODELO_ACTUAL]
+        if actuales.empty:
+            st.warning("Estas cifras son del **modelo anterior**. El modelo en uso aún no tiene previsiones comprobadas.")
+            actuales = evaluables
+        tot = (actuales.assign(e_m=actuales["mae_modelo"] * actuales["evaluadas"],
+                               e_i=actuales["mae_ingenua"] * actuales["evaluadas"])
                .groupby("carburante")[["e_m", "e_i", "evaluadas"]].sum())
         cols = st.columns(len(tot))
         for col, (carb, r) in zip(cols, tot.iterrows()):
@@ -110,29 +112,27 @@ else:
         largo["carburante"] = largo["carburante"].map(NOMBRES)
         largo["error_txt"] = largo["error"].map(lambda v: es(v, 2))
         graf = (alt.Chart(largo).mark_line(point=True)
-                .encode(x=alt.X("fecha:T", title="Día de la previsión", axis=alt.Axis(format="%d-%m", labelAngle=0)),
+                .encode(x=alt.X("yearmonthdate(fecha):O", title="Día de la previsión", axis=alt.Axis(format="%d-%m", labelAngle=0)),
                         y=alt.Y("error:Q", title="Error medio (cént./l)",
                                 axis=alt.Axis(labelExpr="replace(format(datum.value, '.1f'), '.', ',')")),
-                        color=alt.Color("serie:N", title=None),
-                        strokeDash=alt.StrokeDash("carburante:N", title="Carburante"),
+                        color=alt.Color("serie:N", title=None, legend=alt.Legend(orient="top")),
                         tooltip=[alt.Tooltip("carburante:N", title="Carburante"), alt.Tooltip("serie:N", title="Serie"),
                                  alt.Tooltip("fecha:T", title="Día", format="%d-%m-%Y"),
                                  alt.Tooltip("error_txt:N", title="Error (cént./l)")])
-                .properties(height=280))
-        st.altair_chart(graf, width="stretch")
+                .properties(height=240, width=340).facet(column=alt.Column("carburante:N", title=None)))
+        st.altair_chart(graf)
         detalle = evaluables.rename(columns={
             "fecha": "Día", "carburante": "Carburante", "modelo": "Modelo", "previsiones": "Previsiones", "evaluadas": "Evaluadas",
             "cambio_real_medio": "Cambio real medio (cént./l)", "mae_modelo": "Error modelo (cént./l)",
             "mae_ingenua": "Error «igual que hoy» (cént./l)", "mejora": "Mejora",
             "acierto_reposta": "Acierto «Reposta hoy»", "acierto_espera": "Acierto «Espera»"})
         detalle["Carburante"] = detalle["Carburante"].map(NOMBRES)
-        formatos = {"Día": fecha_es, "Previsiones": es, "Evaluadas": es,
-                    **{k: (lambda v: es(v, 2)) for k in ["Cambio real medio (cént./l)", "Error modelo (cént./l)",
-                                                         "Error «igual que hoy» (cént./l)"]},
-                    **{k: (lambda v: pct(v, 1)) for k in ["Mejora", "Acierto «Reposta hoy»", "Acierto «Espera»"]}}
-        st.dataframe(detalle.style.format(na_rep="—").format({k: f for k, f in formatos.items() if k in detalle.columns}),
-                     hide_index=True, width="stretch")
-    st.caption("Cada previsión se compara con el precio real sin impuestos 7 días después. Si el modelo dejara de "
+        dos, porcentaje = (lambda v: es(v, 2)), (lambda v: pct(v, 1))
+        mostrar_tabla(detalle, {"Día": fecha_es, "Previsiones": es, "Evaluadas": es, "Cambio real medio (cént./l)": dos,
+                                "Error modelo (cént./l)": dos, "Error «igual que hoy» (cént./l)": dos, "Mejora": porcentaje,
+                                "Acierto «Reposta hoy»": porcentaje, "Acierto «Espera»": porcentaje})
+    st.caption("Cada previsión se compara con lo que pasó 7 días después: el error, sin impuestos, y el acierto del consejo, con el "
+               "precio del surtidor. Si el modelo dejara de "
                "mejorar a «igual que hoy» durante varias semanas, sería la señal para revisarlo o reentrenarlo. «Anterior» son "
                "las previsiones hechas con el primer modelo, que se cambió en diciembre de 2026.")
 
@@ -144,8 +144,5 @@ else:
     tabla_log = log.iloc[::-1].rename(columns={
         "ejecutado": "Ejecutado", "modo": "Modo", "ultimo_dia_antes": "Último día antes", "ultimo_dia_despues":
         "Último día después", "minutos": "Minutos", "estado": "Estado", "detalle": "Detalle"})
-    formatos_log = {"Minutos": lambda v: es(v, 1), "Último día antes": fecha_es, "Último día después": fecha_es,
-                    "Ejecutado": lambda v: "—" if pd.isna(v) else f"{pd.Timestamp(v):%d-%m-%Y %H:%M}",
-                    "Detalle": lambda v: "" if pd.isna(v) else v}
-    st.dataframe(tabla_log.style.format(na_rep="—").format({k: f for k, f in formatos_log.items() if k in tabla_log.columns}),
-                 hide_index=True, width="stretch")
+    mostrar_tabla(tabla_log, {"Minutos": lambda v: es(v, 1), "Último día antes": fecha_es, "Último día después": fecha_es,
+                              "Ejecutado": lambda v: "—" if pd.isna(v) else f"{pd.Timestamp(v):%d-%m-%Y %H:%M}"})

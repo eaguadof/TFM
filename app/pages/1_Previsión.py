@@ -8,7 +8,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla
+from formato import elegir_carburante, elegir_provincia, es, leer_resumen, leer_tabla, mostrar_tabla
 
 st.set_page_config(page_title="Previsión a 7 días", page_icon="📈", layout="wide")
 
@@ -66,9 +66,8 @@ mostrar = {"rotulo": "Gasolinera", "municipio": "Municipio", "tipo_marca": "Tipo
            f"precio_{c}": "Precio hoy (€/l)", f"prev_precio_{c}": "Previsto (€/l)",
            f"prev_cambio_{c}": "Cambio (cént./l)", f"prev_consejo_{c}": "Consejo"}
 tabla = df.nsmallest(10, f"prev_precio_{c}")[list(mostrar)].rename(columns=mostrar)
-st.dataframe(tabla.style.format({"Precio hoy (€/l)": lambda v: es(v, 3), "Previsto (€/l)": lambda v: es(v, 3),
-                                 "Cambio (cént./l)": lambda v: es(v, 1, signo=True)}),
-             hide_index=True, width="stretch")
+mostrar_tabla(tabla, {"Precio hoy (€/l)": lambda v: es(v, 3), "Previsto (€/l)": lambda v: es(v, 3),
+                      "Cambio (cént./l)": lambda v: es(v, 1, signo=round(v, 1) != 0)})
 
 # Detalle de una gasolinera ---------------------------------------------------------------------
 st.subheader("Tu gasolinera")
